@@ -11,6 +11,7 @@ import {
 import { Detection } from "@/graphql/generated";
 
 import { PlayerControls } from "../Player/BoutPlayer";
+import { offsetToTime } from "../Player/streamTime";
 import { SpectrogramControls } from "./SpectrogramTimeline";
 
 const originalError = console.error.bind(console.error);
@@ -27,7 +28,6 @@ console.error = (...msg) =>
     ) && originalError(...msg);
 
 export default function BoutScrubBar({
-  feedStreamStartTimeNum,
   detections,
   playerTimeRef,
   playerControls,
@@ -35,8 +35,9 @@ export default function BoutScrubBar({
   maxTimeNum,
   spectrogramControls,
 }: {
-  feedStreamStartTimeNum: number;
-  detections: Array<Pick<Detection, "timestamp" | "playerOffset">>;
+  detections: Array<
+    Pick<Detection, "timestamp" | "playlistTimestamp" | "playerOffset">
+  >;
   playerTimeRef: MutableRefObject<Date>;
   playerControls?: MutableRefObject<PlayerControls | undefined>;
   minTimeNum: number;
@@ -48,8 +49,6 @@ export default function BoutScrubBar({
 
   const [playerTime, setPlayerTime] = useState(playerTimeRef.current);
 
-  const startOffset =
-    differenceInMilliseconds(minTime, new Date(feedStreamStartTimeNum)) / 1000;
   const sliderMax = differenceInMilliseconds(maxTime, minTime) / 1000;
   const sliderValue = differenceInMilliseconds(playerTime, minTime) / 1000;
 
@@ -63,7 +62,15 @@ export default function BoutScrubBar({
     })
     .map((d, index) => ({
       label: (index + 1).toString(),
-      value: Number((+d.playerOffset - +startOffset).toFixed(1)),
+      // Where in the audio the listener was, from the detection's own playlist
+      value: Number(
+        (
+          differenceInMilliseconds(
+            offsetToTime(d.playlistTimestamp, +d.playerOffset),
+            minTime,
+          ) / 1000
+        ).toFixed(1),
+      ),
     }));
 
   useEffect(() => {

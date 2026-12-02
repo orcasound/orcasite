@@ -457,17 +457,14 @@ export default function BoutPage({
               mx: 2,
             }}
           >
-            {feedStream?.startTime && (
-              <BoutScrubBar
-                feedStreamStartTimeNum={feedStream.startTime.valueOf()}
-                detections={detections}
-                playerTimeRef={playerTime}
-                playerControls={playerControls}
-                minTimeNum={playableLimits.min.valueOf()}
-                maxTimeNum={playableLimits.max.valueOf()}
-                spectrogramControls={spectrogramControls}
-              />
-            )}
+            <BoutScrubBar
+              detections={detections}
+              playerTimeRef={playerTime}
+              playerControls={playerControls}
+              minTimeNum={playableLimits.min.valueOf()}
+              maxTimeNum={playableLimits.max.valueOf()}
+              spectrogramControls={spectrogramControls}
+            />
           </Box>
           <Box>
             {format(playableLimits.max, "h:mm:ss a")}

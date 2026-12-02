@@ -1,5 +1,5 @@
 import { Box, Typography } from "@mui/material";
-import { differenceInSeconds, format, isAfter } from "date-fns";
+import { format } from "date-fns";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -8,12 +8,10 @@ import { getHlsURI } from "@/hooks/useTimestampFetcher";
 
 import { type PlayerStatus } from "./Player";
 import PlayPauseButton from "./PlayPauseButton";
+import { offsetToTime, timeToOffset } from "./streamTime";
 import { type VideoJSPlayer } from "./VideoJS";
 
 const VideoJS = dynamic(() => import("./VideoJS"));
-
-const playerOffsetToDateTime = (playlistDatetime: Date, playerOffset: number) =>
-  new Date(playlistDatetime.valueOf() + playerOffset * 1000);
 
 export type PlayerControls = {
   setPlayerTime: (time: Date) => void;
@@ -47,31 +45,38 @@ export function BoutPlayer({
   onPlayerTimeUpdate?: (time: Date) => void;
   setPlayerTimeRef?: (time: Date) => void;
 }) {
+  const playlistTimestamp = feedStream.playlistTimestamp;
   const hlsURI = getHlsURI(
     feed.bucket,
     feed.nodeName,
-    Number(feedStream.playlistTimestamp),
-  );
-  const playlistTimestamp = feedStream.playlistTimestamp;
-  const playlistDatetime = useMemo(
-    () => new Date(Number(playlistTimestamp) * 1000),
-    [playlistTimestamp],
+    Number(playlistTimestamp),
   );
 
-  const [now] = useState(() => new Date());
   const [playerStatus, setPlayerStatus] = useState<PlayerStatus>("idle");
   const playerRef = useRef<VideoJSPlayer | null>(null);
-  const targetOffset = useMemo(
-    () => differenceInSeconds(targetTime, playlistDatetime),
-    [targetTime, playlistDatetime],
-  );
-  const [playerOffset, setPlayerOffset] = useState<number>(
-    targetOffset ?? now.valueOf() / 1000 - Number(playlistTimestamp),
-  );
-  const playerDateTime = useMemo(
-    () => playerOffsetToDateTime(playlistDatetime, playerOffset),
-    [playlistDatetime, playerOffset],
-  );
+  const [playerTime, setPlayerTime] = useState<Date>(targetTime);
+
+  // video.js calls handleReady once, when it creates the player, so the
+  // handlers it adds read the props through this ref to see their latest
+  // values rather than those of the first render.
+  const props = useRef({
+    playlistTimestamp,
+    targetTime,
+    getStartTime,
+    maxTimeNum,
+    onPlayerInit,
+    onPlayerTimeUpdate,
+    setPlayerTimeRef,
+  });
+  props.current = {
+    playlistTimestamp,
+    targetTime,
+    getStartTime,
+    maxTimeNum,
+    onPlayerInit,
+    onPlayerTimeUpdate,
+    setPlayerTimeRef,
+  };
 
   const intervalRef = useRef<NodeJS.Timeout>(undefined);
   useEffect(() => {
@@ -83,11 +88,6 @@ export function BoutPlayer({
   const playerOptions = useMemo(
     () => ({
       autoplay: false,
-      flash: {
-        hls: {
-          overrideNative: true,
-        },
-      },
       html5: {
         hls: {
           overrideNative: true,
@@ -95,10 +95,6 @@ export function BoutPlayer({
       },
       sources: [
         {
-          // If hlsURI isn't set, use a dummy URI to trigger an error
-          // The dummy URI doesn't actually exist, it should return 404
-          // This is the only way to get videojs to throw an error, otherwise
-          // it just won't initialize (if src is undefined/null/empty))
           src: hlsURI,
           type: "application/x-mpegurl",
         },
@@ -107,106 +103,75 @@ export function BoutPlayer({
     [hlsURI],
   );
 
-  const handleReady = useCallback(
-    (player: VideoJSPlayer) => {
-      playerRef.current = player;
-      if (onPlayerInit) {
-        onPlayerInit({
-          player: player,
-          play: () => {
-            try {
-              player.play();
-            } catch (e) {
-              console.error(e);
-            }
-          },
-          pause: () => {
-            try {
-              player.pause();
-            } catch (e) {
-              console.error(e);
-            }
-          },
-          paused: () => {
-            try {
-              return player.paused();
-            } catch (e) {
-              console.error(e);
-              return true;
-            }
-          },
-          setPlayerTime: (time: Date) => {
-            const offset = differenceInSeconds(time, playlistDatetime);
-            player.currentTime(offset);
-            setPlayerOffset(offset);
-            setPlayerTimeRef?.(time);
-          },
-        });
-      }
+  const handleReady = useCallback((player: VideoJSPlayer) => {
+    playerRef.current = player;
+    const currentTime = () =>
+      offsetToTime(props.current.playlistTimestamp, player.currentTime() ?? 0);
 
-      player.on("playing", () => {
-        setPlayerStatus("playing");
-        // 'ontimeupdate' is slow, so we update a ref with a short
-        // interval for faster updates
-        // https://github.com/videojs/video.js/issues/4322
-        clearInterval(intervalRef.current);
-        intervalRef.current = setInterval(() => {
-          const currentTime = player.currentTime() ?? targetOffset ?? 0;
-          const playerDateTime = playerOffsetToDateTime(
-            playlistDatetime,
-            currentTime,
-          );
-          if (onPlayerTimeUpdate !== undefined) {
-            onPlayerTimeUpdate(playerDateTime);
-          }
-          // Pause on hitting max time
-          if (isAfter(playerDateTime, new Date(maxTimeNum))) {
-            player.pause();
-          }
-        }, 10);
-      });
-      player.on("pause", () => {
-        setPlayerStatus("paused");
-        clearInterval(intervalRef.current);
-      });
-      player.on("waiting", () => setPlayerStatus("loading"));
-      player.on("error", () => setPlayerStatus("error"));
+    props.current.onPlayerInit?.({
+      player: player,
+      play: () => {
+        try {
+          player.play();
+        } catch (e) {
+          console.error(e);
+        }
+      },
+      pause: () => {
+        try {
+          player.pause();
+        } catch (e) {
+          console.error(e);
+        }
+      },
+      paused: () => {
+        try {
+          return player.paused();
+        } catch (e) {
+          console.error(e);
+          return true;
+        }
+      },
+      setPlayerTime: (time: Date) => {
+        player.currentTime(timeToOffset(props.current.playlistTimestamp, time));
+        setPlayerTime(time);
+        props.current.setPlayerTimeRef?.(time);
+      },
+    });
 
-      player.on("timeupdate", () => {
-        const currentTime = player.currentTime() ?? targetOffset ?? 0;
-        setPlayerOffset(currentTime);
-        // if (!intervalRef.current) {
-        //   const playerDateTime = playerOffsetToDateTime(
-        //     playlistDatetime,
-        //     currentTime,
-        //   );
-        //   if (onPlayerTimeUpdate !== undefined) {
-        //     onPlayerTimeUpdate(playerDateTime);
-        //   }
-        // }
-      });
+    player.on("playing", () => {
+      setPlayerStatus("playing");
+      // 'ontimeupdate' is slow, so we update a ref with a short
+      // interval for faster updates
+      // https://github.com/videojs/video.js/issues/4322
+      clearInterval(intervalRef.current);
+      intervalRef.current = setInterval(() => {
+        const time = currentTime();
+        props.current.onPlayerTimeUpdate?.(time);
+        // Pause on hitting max time
+        if (time.valueOf() > props.current.maxTimeNum) {
+          player.pause();
+        }
+      }, 10);
+    });
+    player.on("pause", () => {
+      setPlayerStatus("paused");
+      clearInterval(intervalRef.current);
+    });
+    player.on("waiting", () => setPlayerStatus("loading"));
+    player.on("error", () => setPlayerStatus("error"));
 
-      player.on("loadedmetadata", () => {
-        // On initial load, go to where the play head is
-        const startTime = getStartTime?.();
-        player.currentTime(
-          startTime
-            ? differenceInSeconds(startTime, playlistDatetime)
-            : targetOffset,
-        );
-      });
-    },
-    [
-      onPlayerTimeUpdate,
-      onPlayerInit,
-      playlistDatetime,
-      targetOffset,
-      getStartTime,
-      intervalRef,
-      setPlayerTimeRef,
-      maxTimeNum,
-    ],
-  );
+    player.on("timeupdate", () => setPlayerTime(currentTime()));
+
+    player.on("loadedmetadata", () => {
+      // On initial load, go to where the play head is
+      const { getStartTime, targetTime, playlistTimestamp } = props.current;
+      player.currentTime(
+        timeToOffset(playlistTimestamp, getStartTime?.() ?? targetTime),
+      );
+    });
+  }, []);
+
   const handlePlayPauseClick = () => {
     const player = playerRef.current;
 
@@ -275,8 +240,7 @@ export function BoutPlayer({
               fontWeight: "bold",
             }}
           >
-            {playerDateTime !== undefined &&
-              format(playerDateTime, "h:mm:ss a")}
+            {format(playerTime, "h:mm:ss a")}
           </Typography>
           <Typography
             variant="subtitle2"
@@ -284,11 +248,10 @@ export function BoutPlayer({
               textAlign: "center",
             }}
           >
-            {playerDateTime !== undefined && format(playerDateTime, "O")}
+            {format(playerTime, "O")}
           </Typography>
           <Typography variant="subtitle1">
-            {playerDateTime !== undefined &&
-              playerDateTime.toLocaleDateString()}
+            {playerTime.toLocaleDateString()}
           </Typography>
         </Box>
       </Box>
