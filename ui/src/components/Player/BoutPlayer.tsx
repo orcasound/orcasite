@@ -198,9 +198,25 @@ export function BoutPlayer({
         nativeVideoTracks: false,
         vhs: {
           overrideNative: true,
-          customTagMappers: finished
-            ? [{ expression: /^#EXTM3U/, map: () => "#EXT-X-ENDLIST" }]
-            : [],
+          customTagMappers: [
+            // On first play the engine jumps to the start tag, or without
+            // one, to the live edge of a run still going; Safari stuck
+            // there. Start where the play head is, read each time the
+            // playlist is.
+            {
+              expression: /^#EXTM3U/,
+              map: () => {
+                const offset = timeToOffset(
+                  feedStream.playlistTimestamp,
+                  clampToStream(feedStream, head()),
+                );
+                return `#EXT-X-START:TIME-OFFSET=${Math.max(0, offset).toFixed(3)}`;
+              },
+            },
+            ...(finished
+              ? [{ expression: /^#EXTM3U/, map: () => "#EXT-X-ENDLIST" }]
+              : []),
+          ],
         },
       },
       sources: [
