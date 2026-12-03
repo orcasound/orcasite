@@ -352,8 +352,13 @@ export function BoutPlayer({
       play: () => {
         setWantPlaying(true);
         const loaded = loadedPlayer();
-        // Otherwise playback starts once the source loads
-        if (!loaded) return;
+        if (!loaded) {
+          // Playback starts once the source loads and the player has gone
+          // to the play head. An iPhone loads nothing, not even metadata,
+          // until a tap starts the media element, so start it now.
+          if (playerRef.current) startPlaying(playerRef.current);
+          return;
+        }
         const { player, parts } = loaded;
         // The page moves the play head without always telling the player
         const target = timeToPosition(parts, head());
