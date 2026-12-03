@@ -168,6 +168,14 @@ export function BoutPlayer({
   const controls = useMemo<PlayerControls>(
     () => ({
       play: () => {
+        // Dragging the spectrogram moves the play head without always telling
+        // the player, so the head may be in another run by now
+        const head = props.current.getStartTime?.() ?? headRef.current;
+        const stream = streamForTime(props.current.feedStreams, head);
+        if (stream && stream.id !== streamIdRef.current) {
+          switchStream(stream, clampToStream(stream, head), true);
+          return;
+        }
         const player = playerRef.current;
         if (!player) {
           playOnReadyRef.current = true;
@@ -246,8 +254,11 @@ export function BoutPlayer({
           const next = atEndOf(feedStream, time, END_OF_RUN_SLACK_MS)
             ? nextStream(feedStreams, feedStream)
             : undefined;
-          if (next) {
+          if (next && streamStart(next).valueOf() <= maxTimeNum) {
             switchStream(next, streamStart(next), true);
+          } else if (next) {
+            // The playable range ends in the gap before the next run
+            player.pause();
           }
         }, 10);
       });
