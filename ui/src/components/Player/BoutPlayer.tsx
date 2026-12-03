@@ -66,6 +66,11 @@ function playlistLength(player: VideoJSPlayer) {
 // play() before the playlist has loaded can do nothing at all.
 const PLAY_RETRY_MS = 500;
 
+// Playback that hasn't moved for this long, this close before the next run,
+// has reached the end of the run's audio
+const STUCK_MS = 2000;
+const STUCK_NEAR_NEXT_MS = 30_000;
+
 /**
  * Plays a feed's audio around a bout. A node writes a new playlist each time
  * it restarts, which it does every night, so the player plays the run under
@@ -144,6 +149,10 @@ export function BoutPlayer({
     loaded: boolean;
   } | null>(null);
   const lastPlayRef = useRef(0);
+  // When the play head last moved while playing, to notice playback that
+  // has stuck at the end of a run
+  const lastTimeRef = useRef(0);
+  const lastMovedRef = useRef(0);
   // The page keeps the controls after this component unmounts; they must
   // not start a timer then
   const unmountedRef = useRef(false);
@@ -234,7 +243,9 @@ export function BoutPlayer({
       if (!player.paused()) player.pause();
       return;
     }
-    if (!player.paused()) return;
+    // An ended player would restart from the beginning on play(); the timer
+    // moves on from it instead
+    if (!player.paused() || player.ended()) return;
     // play() before the playlist has loaded can do nothing, so also have
     // video.js start the player when it can, and try play() again later
     if (!mounted.loaded) player.autoplay(true);
@@ -261,9 +272,11 @@ export function BoutPlayer({
   // whose audio has stopped. 'timeupdate' is too slow for the spectrogram
   // (https://github.com/videojs/video.js/issues/4322).
   const tick = useCallback(() => {
-    sync();
     const mounted = currentPlayer();
-    if (!mounted?.loaded) return;
+    if (!mounted?.loaded) {
+      sync();
+      return;
+    }
     const { player } = mounted;
     const stream = props.current.feedStreams.find(
       ({ id }) => id === mounted.streamId,
@@ -282,25 +295,45 @@ export function BoutPlayer({
       headRef.current = time;
       onPlayerTimeUpdate?.(time);
     }
-    // Move on at the run's end time or where its playlist's audio stops,
-    // whichever comes first
+    const now = Date.now();
+    if (time.valueOf() !== lastTimeRef.current) {
+      lastTimeRef.current = time.valueOf();
+      lastMovedRef.current = now;
+    }
+    // Move on at the run's end time, where its playlist's audio stops, or
+    // where playback has stuck just before the next run: Safari plays HLS
+    // itself, so neither the playlist's length nor its end tag is there
     const next = nextStream(feedStreams, stream);
     // A run still going has neither an end time nor a successor; its
     // playlist grows, so wait for more audio
-    if (!next && !stream.endTime) return;
+    if (!next && !stream.endTime) {
+      sync();
+      return;
+    }
     const length = playlistLength(player);
+    const stuck =
+      next !== undefined &&
+      !player.paused() &&
+      now - lastMovedRef.current > STUCK_MS &&
+      streamStart(next).valueOf() - time.valueOf() < STUCK_NEAR_NEXT_MS;
     const atEnd =
+      player.ended() ||
+      stuck ||
       atEndOf(stream, time, END_OF_RUN_SLACK_MS) ||
       (length !== undefined &&
         timeToOffset(stream.playlistTimestamp, time) >=
           length - END_OF_RUN_SLACK_MS / 1000);
-    if (!atEnd) return;
+    if (!atEnd) {
+      sync();
+      return;
+    }
     if (!next || streamStart(next).valueOf() > maxTimeNum) {
       // The run is over and the timeline holds no next run, or the playable
       // range ends in the gap before it
       setWantPlaying(false);
       return;
     }
+    lastMovedRef.current = now;
     moveHead(streamStart(next));
     sync();
     // setWantPlaying is declared below and stable
@@ -314,6 +347,7 @@ export function BoutPlayer({
       setWantPlayingState(want);
       clearInterval(intervalRef.current);
       if (want) {
+        lastMovedRef.current = Date.now();
         setStarted(true);
         setErrored(false);
         intervalRef.current = setInterval(tick, 10);
