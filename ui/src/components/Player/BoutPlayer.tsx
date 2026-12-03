@@ -144,6 +144,9 @@ export function BoutPlayer({
     loaded: boolean;
   } | null>(null);
   const lastPlayRef = useRef(0);
+  // The page keeps the controls after this component unmounts; they must
+  // not start a timer then
+  const unmountedRef = useRef(false);
   const intervalRef = useRef<NodeJS.Timeout>(undefined);
 
   // The handlers read the props through this ref, to see their latest values
@@ -163,12 +166,13 @@ export function BoutPlayer({
     setPlayerTimeRef,
   };
 
-  // A run that a later run follows is over, but its playlist has no end tag,
-  // so the HLS engine would treat it as live: it would refuse to seek into
-  // the last three segments, about 30 seconds, and fetch the whole day's
-  // playlist again every ten seconds. Adding the tag as the playlist is read
-  // tells it the run is over.
-  const finished = nextStream(feedStreams, feedStream) !== undefined;
+  // A run that has ended, or that a later run follows, is over, but its
+  // playlist has no end tag, so the HLS engine would treat it as live: it
+  // would refuse to seek into the last three segments, about 30 seconds, and
+  // fetch the whole day's playlist again every ten seconds. Adding the tag as
+  // the playlist is read tells it the run is over.
+  const finished =
+    !!feedStream.endTime || nextStream(feedStreams, feedStream) !== undefined;
   const playerOptions = useMemo(
     () => ({
       autoplay: false,
@@ -281,7 +285,9 @@ export function BoutPlayer({
     // Move on at the run's end time or where its playlist's audio stops,
     // whichever comes first
     const next = nextStream(feedStreams, stream);
-    if (!next) return;
+    // A run still going has neither an end time nor a successor; its
+    // playlist grows, so wait for more audio
+    if (!next && !stream.endTime) return;
     const length = playlistLength(player);
     const atEnd =
       atEndOf(stream, time, END_OF_RUN_SLACK_MS) ||
@@ -289,8 +295,9 @@ export function BoutPlayer({
         timeToOffset(stream.playlistTimestamp, time) >=
           length - END_OF_RUN_SLACK_MS / 1000);
     if (!atEnd) return;
-    if (streamStart(next).valueOf() > maxTimeNum) {
-      // The playable range ends in the gap before the next run
+    if (!next || streamStart(next).valueOf() > maxTimeNum) {
+      // The run is over and the timeline holds no next run, or the playable
+      // range ends in the gap before it
       setWantPlaying(false);
       return;
     }
@@ -302,6 +309,7 @@ export function BoutPlayer({
 
   const setWantPlaying = useCallback(
     (want: boolean) => {
+      if (unmountedRef.current) return;
       wantPlayingRef.current = want;
       setWantPlayingState(want);
       clearInterval(intervalRef.current);
@@ -315,7 +323,13 @@ export function BoutPlayer({
     [sync, tick],
   );
 
-  useEffect(() => () => clearInterval(intervalRef.current), []);
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      clearInterval(intervalRef.current);
+    };
+  }, []);
 
   // The page keeps these, so they stay the same object across players.
   const controls = useMemo<PlayerControls>(
@@ -389,9 +403,13 @@ export function BoutPlayer({
       });
       player.on("loadedmetadata", () => {
         if (!isCurrent()) return;
-        // Go to where the play head is
+        // Go to where the play head is, within the run as it is now known: a
+        // refetch may have given it an end since the player was made
+        const known =
+          props.current.feedStreams.find(({ id }) => id === stream.id) ??
+          stream;
         player.currentTime(
-          timeToOffset(stream.playlistTimestamp, clampToStream(stream, head())),
+          timeToOffset(known.playlistTimestamp, clampToStream(known, head())),
         );
         mounted.loaded = true;
         sync();

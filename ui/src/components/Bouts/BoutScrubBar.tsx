@@ -58,19 +58,20 @@ export default function BoutScrubBar({
     .map((d, index) => ({
       label: (index + 1).toString(),
       // Where in the audio the listener was, from the detection's own playlist
-      value: Number(
-        (
-          differenceInMilliseconds(
-            offsetToTime(d.playlistTimestamp, +d.playerOffset),
-            minTime,
-          ) / 1000
-        ).toFixed(1),
-      ),
+      value:
+        differenceInMilliseconds(
+          offsetToTime(d.playlistTimestamp, +d.playerOffset),
+          minTime,
+        ) / 1000,
     }))
     // A detection with no playlist, or heard outside the range, has no place
     .filter(
       ({ value }) => Number.isFinite(value) && value >= 0 && value <= sliderMax,
-    );
+    )
+    .map((mark) => ({
+      ...mark,
+      value: Math.min(Number(mark.value.toFixed(1)), sliderMax),
+    }));
 
   useEffect(() => {
     const interval = setInterval(() => {

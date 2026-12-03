@@ -218,8 +218,12 @@ export default function BoutPage({
     },
   });
 
+  // A run without a playlist timestamp has no audio to play
   const feedStreams = useMemo(
-    () => feedStreamQueryResult.data?.feedStreams?.results ?? [],
+    () =>
+      (feedStreamQueryResult.data?.feedStreams?.results ?? []).filter(
+        ({ playlistTimestamp }) => playlistTimestamp,
+      ),
     [feedStreamQueryResult],
   );
 
@@ -462,14 +466,16 @@ export default function BoutPage({
               mx: 2,
             }}
           >
-            <BoutScrubBar
-              detections={detections}
-              playerTimeRef={playerTime}
-              playerControls={playerControls}
-              minTimeNum={playableLimits.min.valueOf()}
-              maxTimeNum={playableLimits.max.valueOf()}
-              spectrogramControls={spectrogramControls}
-            />
+            {feedStreams.length > 0 && (
+              <BoutScrubBar
+                detections={detections}
+                playerTimeRef={playerTime}
+                playerControls={playerControls}
+                minTimeNum={playableLimits.min.valueOf()}
+                maxTimeNum={playableLimits.max.valueOf()}
+                spectrogramControls={spectrogramControls}
+              />
+            )}
           </Box>
           <Box>
             {format(playableLimits.max, "h:mm:ss a")}

@@ -114,7 +114,9 @@ export const atEndOf = (stream: Stream, time: Date, slackMs: number) =>
  * job after the next run starts, so a finished run can still have none; it
  * then ends where the next one starts. The latest run keeps no end.
  */
-export function withEnds<S extends Stream>(streams: readonly S[]): S[] {
+export function withEnds<S extends Stream>(
+  streams: readonly S[],
+): Array<Omit<S, "endTime"> & { endTime?: S["endTime"] | Date }> {
   return streams.map((stream) => {
     if (stream.endTime) return stream;
     const next = nextStream(streams, stream);
