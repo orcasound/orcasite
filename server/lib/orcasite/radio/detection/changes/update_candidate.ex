@@ -68,7 +68,7 @@ defmodule Orcasite.Radio.Detection.Changes.UpdateCandidate do
               detection_count: detection_count,
               min_time: min_time,
               max_time: max_time,
-              visible: candidate.visible == true or detection.visible != false
+              visible: candidate.visible == true or detection.visible == true
             })
             |> Ash.update!(authorize?: false)
         end

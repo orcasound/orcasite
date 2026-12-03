@@ -163,26 +163,114 @@ defmodule OrcasiteWeb.HiddenRecordsTest do
       assert %{"description" => "orca calls", "category" => "whale"} = by_id[shown.id]
     end
 
-    test "/detections/changes can't be filtered on a hidden detection's text",
+    test "/detections/changes can't be filtered on a hidden detection's fields",
          %{conn: conn, hidden: hidden} do
-      %{"data" => data} =
-        get_json(conn, "/api/json/detections/changes?filter[description][contains]=moderator")
-
-      refute hidden.id in ids(data)
+      for filter <- ["filter[description][contains]=moderator", "filter[category]=whale"] do
+        %{"data" => data} = get_json(conn, "/api/json/detections/changes?" <> filter)
+        refute hidden.id in ids(data), filter
+      end
     end
 
-    test "/detections/changes still answers when asked to include candidates",
+    test "/detections/changes doesn't show which report a hidden detection was in",
          %{conn: conn, hidden: hidden} do
-      %{"data" => data} = get_json(conn, "/api/json/detections/changes?include=candidate")
-      assert hidden.id in ids(data)
-      refute inspect(data) =~ "a moderator hid"
+      for query <- ["include=candidate", "filter[candidate][category]=whale"] do
+        response =
+          conn
+          |> put_req_header("accept", "application/vnd.api+json")
+          |> get("/api/json/detections/changes?" <> query)
+
+        assert response.status == 400, query
+        refute response.resp_body =~ hidden.id, query
+      end
     end
   end
 
-  describe "hiding and showing" do
-    test "hiding a report's last visible detection hides the report", %{shown: shown} do
+  describe "counts" do
+    test "a feed's detection count includes hidden detections only for moderators", ctx do
+      query = """
+      {
+        feedDetectionsCount(
+          feedId: "#{ctx.feed.id}",
+          fromTime: "#{DateTime.to_iso8601(ctx.hidden.timestamp)}",
+          toTime: "#{DateTime.to_iso8601(ctx.hidden.timestamp)}"
+        )
+      }
+      """
+
+      assert %{"data" => %{"feedDetectionsCount" => 0}} = graphql(ctx.conn, query)
+
+      assert %{"data" => %{"feedDetectionsCount" => 1}} =
+               graphql(sign_in_user(ctx.conn, @moderator_params), query)
+    end
+  end
+
+  describe "moderators and jobs" do
+    test "a moderator shows a detection again, and its hidden report with it",
+         %{conn: conn, shown: shown, hidden: hidden} do
       set_visible(shown, false)
       refute Ash.get!(Candidate, shown.candidate_id, authorize?: false).visible
+
+      mutation = """
+      mutation {
+        setDetectionVisible(id: "#{hidden.id}", input: {visible: true}) {
+          errors { code message }
+          result { id visible }
+        }
+      }
+      """
+
+      assert %{"data" => %{"setDetectionVisible" => %{"errors" => [], "result" => result}}} =
+               graphql(sign_in_user(conn, @moderator_params), mutation)
+
+      assert result == %{"id" => hidden.id, "visible" => true}
+      assert Ash.get!(Candidate, hidden.candidate_id, authorize?: false).visible
+    end
+
+    test "a moderator can notify subscribers about a hidden report",
+         %{conn: conn, hidden_candidate_id: candidate_id} do
+      mutation = """
+      mutation {
+        notifyConfirmedCandidate(input: {candidateId: "#{candidate_id}", message: "Orcas"}) {
+          errors { code message }
+          result { id }
+        }
+      }
+      """
+
+      assert %{
+               "data" => %{
+                 "notifyConfirmedCandidate" => %{"errors" => [], "result" => %{"id" => _}}
+               }
+             } =
+               graphql(sign_in_user(conn, @moderator_params), mutation)
+    end
+
+    test "a machine detection submitted again stays hidden once hidden", %{feed: feed} do
+      bot = Orcasite.Generators.Accounts.create_user!(detection_bot: true)
+
+      submit = fn ->
+        Detection
+        |> Ash.Changeset.for_create(
+          :submit_machine_detection,
+          %{
+            timestamp: DateTime.utc_now(),
+            feed_id: feed.id,
+            description: "Machine detection",
+            idempotency_key: "orcahello-hidden"
+          },
+          actor: bot
+        )
+        |> Ash.create!()
+      end
+
+      capture_log(fn ->
+        first = submit.()
+        set_visible(first, false)
+        again = submit.()
+
+        assert again.id == first.id
+        refute Ash.get!(Detection, first.id, authorize?: false).visible
+      end)
     end
 
     test "a new detection that joins a hidden report shows the report again",
