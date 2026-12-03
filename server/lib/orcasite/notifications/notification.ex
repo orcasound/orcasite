@@ -234,8 +234,8 @@ defmodule Orcasite.Notifications.Notification do
 
                candidate =
                  Orcasite.Radio.Candidate
-                 |> Ash.get(candidate_id)
-                 |> Ash.load!(:feed)
+                 |> Ash.get(candidate_id, authorize?: false)
+                 |> Ash.load!(:feed, authorize?: false)
 
                changeset
                |> Ash.Changeset.force_change_attribute(:meta, %{
@@ -296,7 +296,8 @@ defmodule Orcasite.Notifications.Notification do
         feed = Ash.Changeset.get_argument(changeset, :feed)
 
         candidate =
-          Ash.Changeset.get_argument(changeset, :candidate) |> Ash.load!(:audio_category)
+          Ash.Changeset.get_argument(changeset, :candidate)
+          |> Ash.load!(:audio_category, authorize?: false)
 
         changeset
         |> Ash.Changeset.change_attribute(:meta, %{

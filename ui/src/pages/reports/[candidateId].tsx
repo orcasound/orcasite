@@ -140,6 +140,11 @@ const CandidatePage: NextPageWithLayout<Props> = ({ preview, origin }) => {
                 }}
               />
             )}
+            {candidateQuery.isSuccess && !candidate && (
+              <Typography>
+                This report doesn&apos;t exist, or a moderator has hidden it.
+              </Typography>
+            )}
           </Box>
         </Paper>
       </main>

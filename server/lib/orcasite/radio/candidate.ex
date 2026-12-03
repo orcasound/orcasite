@@ -77,19 +77,21 @@ defmodule Orcasite.Radio.Candidate do
       authorize_if always()
     end
 
-    bypass action_type(:read) do
-      authorize_if always()
-    end
-
     bypass action_type(:create) do
       authorize_if always()
     end
 
-    policy changing_attributes([:visible]) do
+    # Moderators read every candidate; everyone else reads only visible ones.
+    policy action_type(:read) do
+      authorize_if actor_attribute_equals(:moderator, true)
+      authorize_if expr(visible == true)
+    end
+
+    policy [action_type([:update, :destroy]), changing_attributes([:visible])] do
       authorize_if actor_attribute_equals(:moderator, true)
     end
 
-    policy expr(is_nil(visible) or not visible) do
+    policy [action_type([:update, :destroy]), expr(is_nil(visible) or not visible)] do
       authorize_if actor_attribute_equals(:moderator, true)
     end
   end
