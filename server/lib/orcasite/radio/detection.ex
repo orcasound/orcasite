@@ -78,12 +78,9 @@ defmodule Orcasite.Radio.Detection do
   end
 
   relationships do
-    # Not filterable, and not includable through the JSON API: either would show which
-    # report a hidden detection belonged to, and so its category.
-    belongs_to :candidate, Candidate do
-      public? true
-      filterable? false
-    end
+    # Not includable through the JSON API, and :changes refuses filters on it: either
+    # would show which report a hidden detection belonged to, and so its category.
+    belongs_to :candidate, Candidate, public?: true
 
     belongs_to :feed, Feed do
       public? true
@@ -197,6 +194,31 @@ defmodule Orcasite.Radio.Detection do
       end
 
       prepare build(load: [:uuid], sort: [updated_at: :asc, id: :asc])
+
+      # This is the one read that returns hidden detections to everyone, and a filter
+      # through the candidate joins on the raw candidate_id, which the field policies
+      # can't blank. So only moderators may filter on the candidate here. The check runs
+      # just before the query, after the JSON API has added the reader's filter.
+      prepare fn query, context ->
+        moderator? =
+          match?(%{moderator: true}, context.actor) or match?(%{admin: true}, context.actor)
+
+        Ash.Query.before_action(query, fn query ->
+          candidate_filter? =
+            query.filter
+            |> Ash.Filter.relationship_paths(true)
+            |> Enum.any?(&match?([:candidate | _], &1))
+
+          if candidate_filter? and not moderator? do
+            Ash.Query.add_error(
+              query,
+              Ash.Error.Query.InvalidFilterReference.exception(field: :candidate)
+            )
+          else
+            query
+          end
+        end)
+      end
     end
 
     read :by_category do

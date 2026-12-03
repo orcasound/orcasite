@@ -183,6 +183,16 @@ defmodule OrcasiteWeb.HiddenRecordsTest do
         refute response.resp_body =~ hidden.id, query
       end
     end
+
+    test "GraphQL can still filter detections by their report",
+         %{conn: conn, shown: shown} do
+      %{"data" => %{"detections" => %{"results" => results}}} =
+        graphql(conn, """
+        { detections(filter: {candidate: {category: {eq: WHALE}}}) { results { id } } }
+        """)
+
+      assert ids(results) == MapSet.new([shown.id])
+    end
   end
 
   describe "counts" do
