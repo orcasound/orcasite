@@ -71,7 +71,7 @@ const PLAY_RETRY_MS = 500;
 // Playback that hasn't moved for this long, this close before the next run,
 // has reached the end of the run's audio
 const STUCK_MS = 2000;
-const STUCK_NEAR_NEXT_MS = 30_000;
+const STUCK_NEAR_NEXT_MS = 15_000;
 
 /**
  * Plays a feed's audio around a bout. A node writes a new playlist each time
@@ -163,6 +163,7 @@ export function BoutPlayer({
   // The handlers read the props through this ref, to see their latest values
   // rather than those of the render that made them.
   const props = useRef({
+    feedStreamsGiven,
     feedStreams,
     getStartTime,
     maxTimeNum,
@@ -170,6 +171,7 @@ export function BoutPlayer({
     setPlayerTimeRef,
   });
   props.current = {
+    feedStreamsGiven,
     feedStreams,
     getStartTime,
     maxTimeNum,
@@ -320,11 +322,21 @@ export function BoutPlayer({
       return;
     }
     const length = playlistLength(player);
+    // Handing off may come a moment early; the last run plays to its end
+    const slackMs = next ? END_OF_RUN_SLACK_MS : 0;
+    // The server records a run's end time at the end of its audio; one that
+    // withEnds filled in is the next run's start, about ten seconds later
+    const endRecorded = props.current.feedStreamsGiven.some(
+      ({ id, endTime }) => id === stream.id && endTime,
+    );
     // Only where the browser plays HLS itself, as on an iPhone without Media
-    // Source: video.js's engine gives the run an end, and a player that is
-    // only buffering hasn't moved either
+    // Source, and the run's end wasn't recorded: then there is no end tag,
+    // no playlist length and no end time, and playback that has stopped just
+    // before the next run is taken as the end of the audio. A stall in the
+    // last few seconds of audio looks the same and skips them.
     const stuck =
       next !== undefined &&
+      !endRecorded &&
       !hlsEngine(player) &&
       !player.paused() &&
       now - lastMovedRef.current > STUCK_MS &&
@@ -332,10 +344,10 @@ export function BoutPlayer({
     const atEnd =
       player.ended() ||
       stuck ||
-      atEndOf(stream, time, END_OF_RUN_SLACK_MS) ||
+      atEndOf(stream, time, slackMs) ||
       (length !== undefined &&
         timeToOffset(stream.playlistTimestamp, time) >=
-          length - END_OF_RUN_SLACK_MS / 1000);
+          length - slackMs / 1000);
     if (!atEnd) {
       sync();
       return;
