@@ -34,9 +34,10 @@ type BoutFeedStream = Pick<
   "id" | "playlistTimestamp" | "startTime" | "endTime"
 >;
 
-// A run's playlist has no end tag, so the player waits for more audio rather
-// than ending. Move to the next run once playback is this close to the end.
-const END_OF_RUN_SLACK_MS = 1000;
+// A finished run's playlist ends, so the player reports ended at the end of
+// its audio. The end time and playlist length are fallbacks, and playback
+// may stop a moment short of either.
+const END_OF_RUN_SLACK_MS = 100;
 
 type Segments = { duration: number }[];
 const lengths = new WeakMap<Segments, number>();
@@ -46,12 +47,13 @@ const lengths = new WeakMap<Segments, number>();
  * it loads. A finished run's end time can be missing, or later than its last
  * segment, so this says where its audio stops.
  */
+type Vhs = { playlists?: { media?: () => { segments?: Segments } } };
+// video.js doesn't type its HLS engine
+const hlsEngine = (player: VideoJSPlayer) =>
+  (player.tech(true) as unknown as { vhs?: Vhs } | undefined)?.vhs;
+
 function playlistLength(player: VideoJSPlayer) {
-  // video.js doesn't type its HLS engine
-  const tech = player.tech(true) as unknown as
-    | { vhs?: { playlists?: { media?: () => { segments?: Segments } } } }
-    | undefined;
-  const segments = tech?.vhs?.playlists?.media?.()?.segments;
+  const segments = hlsEngine(player)?.playlists?.media?.()?.segments;
   if (!segments?.length) return undefined;
   // A day's playlist has over 8,000 segments, and this runs every 10 ms
   let length = lengths.get(segments);
@@ -186,7 +188,14 @@ export function BoutPlayer({
     () => ({
       autoplay: false,
       html5: {
+        // Use video.js's HLS engine even where the browser plays HLS itself,
+        // as Safari does, so the end tag below and the playlist's length
+        // work everywhere Media Source does. The engine requires the tracks
+        // to be its own.
+        nativeAudioTracks: false,
+        nativeVideoTracks: false,
         vhs: {
+          overrideNative: true,
           customTagMappers: finished
             ? [{ expression: /^#EXTM3U/, map: () => "#EXT-X-ENDLIST" }]
             : [],
@@ -311,8 +320,12 @@ export function BoutPlayer({
       return;
     }
     const length = playlistLength(player);
+    // Only where the browser plays HLS itself, as on an iPhone without Media
+    // Source: video.js's engine gives the run an end, and a player that is
+    // only buffering hasn't moved either
     const stuck =
       next !== undefined &&
+      !hlsEngine(player) &&
       !player.paused() &&
       now - lastMovedRef.current > STUCK_MS &&
       streamStart(next).valueOf() - time.valueOf() < STUCK_NEAR_NEXT_MS;

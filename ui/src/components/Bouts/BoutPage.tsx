@@ -204,8 +204,15 @@ export default function BoutPage({
       dayBeforeFromDateTime: timelineStartTimeMinusADay,
     },
     // Without this the runs are briefly empty while the timeline expands,
-    // which unmounts the player mid-playback
-    { placeholderData: keepPreviousData },
+    // which unmounts the player mid-playback. Another feed's runs would pair
+    // this feed's node with the wrong playlists, so only for the same feed.
+    {
+      placeholderData: (previous, previousQuery) =>
+        (previousQuery?.queryKey[1] as { feedId?: string } | undefined)
+          ?.feedId === feed.id
+          ? keepPreviousData(previous)
+          : undefined,
+    },
   );
 
   const detectionQueryResult = useDetectionsQuery({
