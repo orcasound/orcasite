@@ -4,7 +4,7 @@ defmodule Orcasite.Radio.Detection.Changes.SendNotification do
   @impl Ash.Resource.Change
   def change(changeset, _opts, _context) do
     Ash.Changeset.after_transaction(changeset, fn _change, detection ->
-      detection = Ash.load!(detection, [:candidate, :feed])
+      detection = Ash.load!(detection, [:candidate, :feed], authorize?: false)
 
       Orcasite.Notifications.Notification.notify_new_detection(
         detection,

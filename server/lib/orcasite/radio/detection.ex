@@ -93,7 +93,6 @@ defmodule Orcasite.Radio.Detection do
     bypass always() do
       authorize_if AshOban.Checks.AshObanInteraction
       authorize_if actor_attribute_equals(:admin, true)
-      authorize_if action_type(:read)
       authorize_if action(:seed)
       authorize_if action(:submit_detection)
     end
@@ -102,11 +101,20 @@ defmodule Orcasite.Radio.Detection do
       authorize_if actor_attribute_equals(:detection_bot, true)
     end
 
-    policy changing_attributes([:visible]) do
+    # Moderators read every detection. Everyone else reads only visible ones, except
+    # through :changes, which returns hidden detections too so that readers keeping a
+    # copy learn of a hiding; the field policies below cut those down to a tombstone.
+    policy action_type(:read) do
+      authorize_if actor_attribute_equals(:moderator, true)
+      authorize_if action(:changes)
+      authorize_if expr(visible == true)
+    end
+
+    policy [action_type([:create, :update, :destroy]), changing_attributes([:visible])] do
       authorize_if actor_attribute_equals(:moderator, true)
     end
 
-    policy expr(is_nil(visible) or not visible) do
+    policy [action_type([:update, :destroy]), expr(is_nil(visible) or not visible)] do
       authorize_if actor_attribute_equals(:moderator, true)
     end
   end
@@ -115,6 +123,26 @@ defmodule Orcasite.Radio.Detection do
     field_policy [:source_ip] do
       authorize_if actor_attribute_equals(:admin, true)
       authorize_if actor_attribute_equals(:moderator, true)
+    end
+
+    # A hidden detection reaches anyone who isn't a moderator only through :changes,
+    # and only as a tombstone: id, feed_id, timestamp, inserted_at, updated_at and
+    # visible. Filters and sorts on these fields see nil for a hidden detection, so
+    # they can't be used to probe its contents.
+    field_policy [
+      :playlist_timestamp,
+      :player_offset,
+      :listener_count,
+      :description,
+      :source,
+      :category,
+      :idempotency_key,
+      :candidate_id
+    ] do
+      authorize_if AshOban.Checks.AshObanInteraction
+      authorize_if actor_attribute_equals(:admin, true)
+      authorize_if actor_attribute_equals(:moderator, true)
+      authorize_if expr(visible == true)
     end
 
     field_policy :* do
@@ -206,9 +234,11 @@ defmodule Orcasite.Radio.Detection do
       change fn changeset, _ ->
         changeset
         |> Ash.Changeset.after_action(fn changeset, detection ->
+          # Without authorize?, the load would leave out hidden detections and the
+          # candidate would never be hidden.
           candidate =
             detection
-            |> Ash.load!(candidate: [:detections])
+            |> Ash.load!([candidate: [:detections]], authorize?: false)
             |> Map.get(:candidate)
 
           # If all detections are hidden, make the candidate hidden
@@ -321,7 +351,7 @@ defmodule Orcasite.Radio.Detection do
         |> Ash.Changeset.after_action(fn changeset, detection ->
           detection =
             detection
-            |> Ash.load!([:feed, :candidate])
+            |> Ash.load!([:feed, :candidate], authorize?: false)
 
           if Ash.Changeset.get_argument(changeset, :send_notifications) do
             AshOban.run_trigger(detection, :send_notification)
@@ -422,7 +452,8 @@ defmodule Orcasite.Radio.Detection do
       :category,
       :inserted_at,
       :updated_at,
-      :visible
+      :visible,
+      :feed_id
     ]
 
     includes [:feed, :candidate]
