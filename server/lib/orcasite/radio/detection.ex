@@ -431,7 +431,10 @@ defmodule Orcasite.Radio.Detection do
       base "/detections"
 
       index :index
-      index :changes, route: "/changes"
+      # The order is fixed. A reader's sort would put its field ahead of updated_at, so
+      # rows could move behind the cursor, and the cursor in links.next would carry
+      # that field's values, source_ip included.
+      index :changes, route: "/changes", derive_sort?: false
       post :submit_machine_detection
     end
   end

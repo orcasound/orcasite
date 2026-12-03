@@ -74,9 +74,51 @@ defmodule OrcasiteWeb.JsonApi.DetectionChangesTest do
     assert {:ok, _, _} = DateTime.from_iso8601(updated_at)
   end
 
-  test "a cursor reads every detection once, in order of updated_at and id",
+  defp set_updated_at(detection, updated_at) do
+    detection
+    |> Ash.Changeset.for_update(:update, %{})
+    |> Ash.Changeset.force_change_attribute(:updated_at, updated_at)
+    |> Ash.update!(authorize?: false)
+  end
+
+  test "a cursor reads every detection once, in order of updated_at and then id",
        %{conn: conn, detections: detections} do
-    assert read_all(conn) == ids_by_updated_at(detections)
+    # Ids increase in the order the detections were made. Give them times that run the
+    # other way, with three equal times that straddle the boundary between two pages.
+    [d1, d2, d3, d4, d5] = Enum.sort_by(detections, & &1.id)
+    t0 = ~U[2026-01-01 00:00:00.000000Z]
+    t1 = DateTime.add(t0, 1, :minute)
+    t2 = DateTime.add(t0, 2, :minute)
+
+    for {detection, updated_at} <- [{d5, t0}, {d2, t1}, {d3, t1}, {d4, t1}, {d1, t2}] do
+      assert set_updated_at(detection, updated_at).updated_at == updated_at
+    end
+
+    assert read_all(conn) == [d5.id, d2.id, d3.id, d4.id, d1.id]
+  end
+
+  test "a reader's sort parameter doesn't change the order or reach the cursor",
+       %{conn: conn, detections: detections} do
+    expected = ids_by_updated_at(detections)
+    assert read_all(conn, @changes <> "&sort=-updated_at") == expected
+
+    for detection <- detections do
+      detection
+      |> Ash.Changeset.for_update(:update, %{})
+      |> Ash.Changeset.force_change_attribute(:source_ip, "203.0.113.7")
+      |> Ash.update!(authorize?: false)
+    end
+
+    {_, next} = read_page(conn, @changes <> "&sort=source_ip")
+    [_, cursor] = Regex.run(~r/page(?:%5B|\[)after(?:%5D|\])=([^&]+)/, next)
+
+    cursor_values =
+      cursor
+      |> URI.decode_www_form()
+      |> Base.decode64!(padding: false)
+      |> :erlang.binary_to_term()
+
+    refute inspect(cursor_values) =~ "203.0.113.7"
   end
 
   test "a cursor skips no detection when another is removed and one added between pages",
