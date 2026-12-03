@@ -52,14 +52,9 @@ export default function BoutScrubBar({
   const sliderMax = differenceInMilliseconds(maxTime, minTime) / 1000;
   const sliderValue = differenceInMilliseconds(playerTime, minTime) / 1000;
 
-  const marks = detections
-    .sort(({ timestamp: a }, { timestamp: b }) => {
-      const date_a = new Date(a);
-      const date_b = new Date(b);
-
-      // Sort by timestamp, low to high
-      return +date_a - +date_b;
-    })
+  // Numbered in timestamp order, as in the detections table
+  const marks = [...detections]
+    .sort(({ timestamp: a }, { timestamp: b }) => +new Date(a) - +new Date(b))
     .map((d, index) => ({
       label: (index + 1).toString(),
       // Where in the audio the listener was, from the detection's own playlist
@@ -71,7 +66,11 @@ export default function BoutScrubBar({
           ) / 1000
         ).toFixed(1),
       ),
-    }));
+    }))
+    // A detection with no playlist, or heard outside the range, has no place
+    .filter(
+      ({ value }) => Number.isFinite(value) && value >= 0 && value <= sliderMax,
+    );
 
   useEffect(() => {
     const interval = setInterval(() => {

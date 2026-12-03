@@ -56,8 +56,15 @@ const endOf = (stream: Stream) =>
   stream.endTime ? new Date(stream.endTime).valueOf() : Infinity;
 
 /** How far a time is from a run, in milliseconds; 0 if inside it. */
-const distance = (stream: Stream, time: Date) =>
-  Math.max(0, startOf(stream) - time.valueOf(), time.valueOf() - endOf(stream));
+const distance = (stream: Stream, time: Date) => {
+  const d = Math.max(
+    0,
+    startOf(stream) - time.valueOf(),
+    time.valueOf() - endOf(stream),
+  );
+  // A run with neither a start nor a playlist timestamp is nowhere
+  return Number.isNaN(d) ? Infinity : d;
+};
 
 /**
  * The run to play a time from: the one that contains it, or the nearest when

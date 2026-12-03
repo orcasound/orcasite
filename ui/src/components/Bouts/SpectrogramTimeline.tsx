@@ -366,6 +366,8 @@ export default function SpectrogramTimeline({
       originTime,
       pixelsPerMinute,
     );
+    // As the mouse handler does: the player reads the play head from here
+    playerTimeRef.current = targetTime;
     setPlayerTime(targetTime);
     setWindowStartTime(offsetToTime(offset, originTime, pixelsPerMinute));
     setWindowEndTime(

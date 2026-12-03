@@ -151,3 +151,12 @@ describe("withEnds", () => {
     expect(ended.find(({ id }) => id === "nov30")).toBe(runs[1]);
   });
 });
+
+describe("a run with no times at all", () => {
+  it("is never chosen over a run that has them", () => {
+    const broken = { id: "broken", playlistTimestamp: null, startTime: null };
+    expect(
+      streamForTime([broken, ...runs], at("2026-12-02T09:00:00Z"))?.id,
+    ).toBe("dec2");
+  });
+});
