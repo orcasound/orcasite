@@ -84,7 +84,12 @@ export function BoutPlayer({
   );
 
   const [playerStatus, setPlayerStatus] = useState<PlayerStatus>("idle");
-  const playerRef = useRef<VideoJSPlayer | null>(null);
+  // The mounted player and the run it plays. A switch leaves this alone
+  // until the new player is ready, so a quick switch away and back, before
+  // React renders, finds the player still there.
+  const mountedRef = useRef<{ streamId: string; player: VideoJSPlayer } | null>(
+    null,
+  );
   const [playerTime, setPlayerTime] = useState<Date>(targetTime);
   // Where the play head is, for a player that has not loaded yet
   const headRef = useRef<Date>(targetTime);
@@ -93,6 +98,14 @@ export function BoutPlayer({
   // The run being played, updated as soon as a switch starts rather than
   // when React next renders, so that two seeks in a row compare correctly
   const streamIdRef = useRef(feedStream.id);
+  // The player for the current run, or null while it is being replaced
+  const currentPlayer = useCallback(
+    () =>
+      mountedRef.current?.streamId === streamIdRef.current
+        ? mountedRef.current.player
+        : null,
+    [],
+  );
 
   // video.js calls handleReady once, when it creates the player, so the
   // handlers it adds read the props through this ref to see their latest
@@ -150,15 +163,26 @@ export function BoutPlayer({
   }, []);
 
   // Replace the player with one for another run. Until the new player is
-  // ready, playerRef is null and the controls answer from playOnReadyRef.
+  // ready, currentPlayer() is null and the controls answer from
+  // playOnReadyRef.
   const switchStream = useCallback(
     (stream: BoutFeedStream, time: Date, play: boolean) => {
       clearInterval(intervalRef.current);
-      playerRef.current = null;
-      playOnReadyRef.current = play;
+      const mounted = mountedRef.current;
+      mounted?.player.pause();
       streamIdRef.current = stream.id;
       moveHead(time);
       setStreamId(stream.id);
+      if (mounted?.streamId === stream.id) {
+        // Back to the run whose player is still mounted: use it
+        playOnReadyRef.current = false;
+        mounted.player.currentTime(
+          timeToOffset(stream.playlistTimestamp, time),
+        );
+        if (play) mounted.player.play();
+      } else {
+        playOnReadyRef.current = play;
+      }
     },
     [moveHead],
   );
@@ -176,7 +200,7 @@ export function BoutPlayer({
           switchStream(stream, clampToStream(stream, head), true);
           return;
         }
-        const player = playerRef.current;
+        const player = currentPlayer();
         if (!player) {
           playOnReadyRef.current = true;
           return;
@@ -190,13 +214,13 @@ export function BoutPlayer({
       pause: () => {
         playOnReadyRef.current = false;
         try {
-          playerRef.current?.pause();
+          currentPlayer()?.pause();
         } catch (e) {
           console.error(e);
         }
       },
       paused: () => {
-        const player = playerRef.current;
+        const player = currentPlayer();
         if (!player) return !playOnReadyRef.current;
         try {
           return player.paused();
@@ -211,7 +235,7 @@ export function BoutPlayer({
         if (!stream) return;
         // A time in the gap between two runs goes to the nearer run's edge
         const time = clampToStream(stream, requested);
-        const player = playerRef.current;
+        const player = currentPlayer();
         if (stream.id !== streamIdRef.current) {
           switchStream(stream, time, !controls.paused());
           return;
@@ -220,12 +244,16 @@ export function BoutPlayer({
         moveHead(time);
       },
     }),
-    [moveHead, switchStream],
+    [currentPlayer, moveHead, switchStream],
   );
 
   const handleReady = useCallback(
     (player: VideoJSPlayer) => {
-      playerRef.current = player;
+      const streamId = props.current.feedStream.id;
+      mountedRef.current = { streamId, player };
+      player.on("dispose", () => {
+        if (mountedRef.current?.player === player) mountedRef.current = null;
+      });
       const currentTime = () =>
         offsetToTime(
           props.current.feedStream.playlistTimestamp,
