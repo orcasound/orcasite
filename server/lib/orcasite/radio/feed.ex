@@ -179,7 +179,12 @@ defmodule Orcasite.Radio.Feed do
       argument :to_time, :utc_datetime_usec
       argument :category, Orcasite.Types.DetectionCategory
 
-      run fn %{arguments: %{feed_id: feed_id, from_time: from_time} = args}, _ ->
+      run fn %{arguments: %{feed_id: feed_id, from_time: from_time} = args}, context ->
+        # Only moderators count hidden detections. Otherwise counting one at a time,
+        # by category, would reveal what a hidden detection was.
+        moderator? =
+          match?(%{moderator: true}, context.actor) or match?(%{admin: true}, context.actor)
+
         category = args |> Map.get(:category)
         to_time = args |> Map.get(:to_time)
 
@@ -196,6 +201,9 @@ defmodule Orcasite.Radio.Feed do
            else
              query
            end
+         end)
+         |> then(fn query ->
+           if moderator?, do: query, else: where(query, [d], d.visible == true)
          end)
          |> then(fn query ->
            if not is_nil(category) do
