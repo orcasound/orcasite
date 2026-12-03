@@ -383,12 +383,15 @@ export function BoutPlayer({
       const stream = feedStream;
       const mounted = { streamId: stream.id, player, loaded: false };
       mountedRef.current = mounted;
-      const isCurrent = () => mountedRef.current === mounted;
+      const isMounted = () => mountedRef.current === mounted;
+      // A player whose run is no longer wanted keeps its say over nothing,
+      // even while it is still mounted
+      const isCurrent = () => isMounted() && streamIdRef.current === stream.id;
       const timeNow = () =>
         offsetToTime(stream.playlistTimestamp, player.currentTime() ?? 0);
 
       player.on("dispose", () => {
-        if (isCurrent()) mountedRef.current = null;
+        if (isMounted()) mountedRef.current = null;
       });
       player.on("playing", () => isCurrent() && setAudible(true));
       player.on("waiting", () => isCurrent() && setAudible(false));
@@ -402,7 +405,7 @@ export function BoutPlayer({
         if (isCurrent() && mounted.loaded) setPlayerTime(timeNow());
       });
       player.on("loadedmetadata", () => {
-        if (!isCurrent()) return;
+        if (!isMounted()) return;
         // Go to where the play head is, within the run as it is now known: a
         // refetch may have given it an end since the player was made
         const known =
