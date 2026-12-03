@@ -5,6 +5,7 @@ import {
   offsetToTime,
   streamForTime,
   timeToOffset,
+  withEnds,
 } from "./streamTime";
 
 // rpi_north_sjc's run that started at 2026-12-02T08:00:18Z
@@ -130,5 +131,23 @@ describe("atEndOf", () => {
 
   it("is never true for a run still going", () => {
     expect(atEndOf(runs[2], at("2030-01-01T00:00:00Z"), 1000)).toBe(false);
+  });
+});
+
+describe("withEnds", () => {
+  it("ends a run with no end where the next run starts", () => {
+    const unended = runs.map((run) =>
+      run.id === "dec1" ? { ...run, endTime: null } : run,
+    );
+    const dec1 = withEnds(unended).find(({ id }) => id === "dec1");
+    expect(new Date(dec1!.endTime!).toISOString()).toBe(
+      "2026-12-02T08:00:18.000Z",
+    );
+  });
+
+  it("leaves the latest run, and runs that have an end, alone", () => {
+    const ended = withEnds(runs);
+    expect(ended.find(({ id }) => id === "dec2")?.endTime).toBeNull();
+    expect(ended.find(({ id }) => id === "nov30")).toBe(runs[1]);
   });
 });

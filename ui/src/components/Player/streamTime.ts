@@ -101,3 +101,16 @@ export const nextStream = <S extends Stream>(
 /** Whether a time is at, or within `slackMs` before, the end of a run. */
 export const atEndOf = (stream: Stream, time: Date, slackMs: number) =>
   time.valueOf() >= endOf(stream) - slackMs;
+
+/**
+ * The runs, each with an end. The server fills in a run's end in a background
+ * job after the next run starts, so a finished run can still have none; it
+ * then ends where the next one starts. The latest run keeps no end.
+ */
+export function withEnds<S extends Stream>(streams: readonly S[]): S[] {
+  return streams.map((stream) => {
+    if (stream.endTime) return stream;
+    const next = nextStream(streams, stream);
+    return next ? { ...stream, endTime: streamStart(next) } : stream;
+  });
+}

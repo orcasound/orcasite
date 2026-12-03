@@ -16,6 +16,7 @@ import {
   streamForTime,
   streamStart,
   timeToOffset,
+  withEnds,
 } from "./streamTime";
 import { type VideoJSPlayer } from "./VideoJS";
 
@@ -37,6 +38,30 @@ type BoutFeedStream = Pick<
 // than ending. Move to the next run once playback is this close to the end.
 const END_OF_RUN_SLACK_MS = 1000;
 
+type Segments = { duration: number }[];
+const lengths = new WeakMap<Segments, number>();
+
+/**
+ * How many seconds of audio the player's playlist holds, or undefined before
+ * it loads. A finished run's end time can be missing, or later than its last
+ * segment, so this says where its audio stops.
+ */
+function playlistLength(player: VideoJSPlayer) {
+  // video.js doesn't type its HLS engine
+  const tech = player.tech(true) as unknown as
+    | { vhs?: { playlists?: { media?: () => { segments?: Segments } } } }
+    | undefined;
+  const segments = tech?.vhs?.playlists?.media?.()?.segments;
+  if (!segments?.length) return undefined;
+  // A day's playlist has over 8,000 segments, and this runs every 10 ms
+  let length = lengths.get(segments);
+  if (length === undefined) {
+    length = segments.reduce((sum, { duration }) => sum + duration, 0);
+    lengths.set(segments, length);
+  }
+  return length;
+}
+
 /**
  * Plays a feed's audio around a bout. A node writes a new playlist each time
  * it restarts, which it does every night, so the player plays the run under
@@ -44,7 +69,7 @@ const END_OF_RUN_SLACK_MS = 1000;
  */
 export function BoutPlayer({
   feed,
-  feedStreams,
+  feedStreams: feedStreamsGiven,
   targetTime,
   getStartTime,
   maxTimeNum,
@@ -67,6 +92,11 @@ export function BoutPlayer({
   onPlayerTimeUpdate?: (time: Date) => void;
   setPlayerTimeRef?: (time: Date) => void;
 }) {
+  const feedStreams = useMemo(
+    () => withEnds(feedStreamsGiven),
+    [feedStreamsGiven],
+  );
+
   // The run being played. Changing it gives the VideoJS component a new key,
   // so React replaces the player with one for the new run's playlist.
   const [streamId, setStreamId] = useState(
@@ -278,10 +308,18 @@ export function BoutPlayer({
             player.pause();
             return;
           }
-          // Carry on into the node's next run
-          const next = atEndOf(feedStream, time, END_OF_RUN_SLACK_MS)
-            ? nextStream(feedStreams, feedStream)
-            : undefined;
+          // Carry on into the node's next run, at the run's end time or where
+          // its playlist's audio stops, whichever comes first
+          const following = nextStream(feedStreams, feedStream);
+          const length = following && playlistLength(player);
+          const next =
+            following &&
+            (atEndOf(feedStream, time, END_OF_RUN_SLACK_MS) ||
+              (length !== undefined &&
+                timeToOffset(feedStream.playlistTimestamp, time) >=
+                  length - END_OF_RUN_SLACK_MS / 1000))
+              ? following
+              : undefined;
           if (next && streamStart(next).valueOf() <= maxTimeNum) {
             switchStream(next, streamStart(next), true);
           } else if (next) {
