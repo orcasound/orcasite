@@ -83,21 +83,6 @@ export type FeedPartsFragment = {
   latLng: { lat: number; lng: number };
 };
 
-export type FeedSegmentPartsFragment = {
-  id: string;
-  startTime: Date | null;
-  endTime: Date | null;
-  duration: number | null;
-  bucket: string | null;
-  bucketRegion: string | null;
-  cloudfrontUrl: string | null;
-  fileName: string;
-  playlistM3u8Path: string | null;
-  playlistPath: string | null;
-  playlistTimestamp: string | null;
-  segmentPath: string | null;
-};
-
 export type FeedStreamPartsFragment = {
   id: string;
   startTime: Date | null;
@@ -916,20 +901,6 @@ export type ListFeedStreamsQuery = {
       playlistTimestamp: string | null;
       playlistPath: string | null;
       playlistM3u8Path: string | null;
-      feedSegments: Array<{
-        id: string;
-        startTime: Date | null;
-        endTime: Date | null;
-        duration: number | null;
-        bucket: string | null;
-        bucketRegion: string | null;
-        cloudfrontUrl: string | null;
-        fileName: string;
-        playlistM3u8Path: string | null;
-        playlistPath: string | null;
-        playlistTimestamp: string | null;
-        segmentPath: string | null;
-      }>;
     }> | null;
   } | null;
 };
@@ -1203,25 +1174,6 @@ export const FeedPartsFragmentDoc = new TypedDocumentString(
 }
     `,
   { fragmentName: "FeedParts" },
-);
-export const FeedSegmentPartsFragmentDoc = new TypedDocumentString(
-  `
-    fragment FeedSegmentParts on FeedSegment {
-  id
-  startTime
-  endTime
-  duration
-  bucket
-  bucketRegion
-  cloudfrontUrl
-  fileName
-  playlistM3u8Path
-  playlistPath
-  playlistTimestamp
-  segmentPath
-}
-    `,
-  { fragmentName: "FeedSegmentParts" },
 );
 export const FeedStreamPartsFragmentDoc = new TypedDocumentString(
   `
@@ -3173,36 +3125,15 @@ export const ListFeedStreamsDocument = new TypedDocumentString(`
   feedStreams(
     feedId: $feedId
     filter: {and: [{startTime: {lessThanOrEqual: $toDateTime}}, {startTime: {greaterThanOrEqual: $dayBeforeFromDateTime}}], or: [{endTime: {isNil: true}}, {endTime: {greaterThanOrEqual: $fromDateTime}}]}
-    sort: {field: START_TIME, order: DESC}
-    limit: 2
+    sort: {field: START_TIME, order: ASC}
   ) {
     count
     results {
       ...FeedStreamParts
-      feedSegments(
-        filter: {and: [{startTime: {lessThanOrEqual: $toDateTime}}, {startTime: {greaterThanOrEqual: $dayBeforeFromDateTime}}], endTime: {greaterThanOrEqual: $fromDateTime}}
-        sort: {field: START_TIME, order: ASC}
-      ) {
-        ...FeedSegmentParts
-      }
     }
   }
 }
-    fragment FeedSegmentParts on FeedSegment {
-  id
-  startTime
-  endTime
-  duration
-  bucket
-  bucketRegion
-  cloudfrontUrl
-  fileName
-  playlistM3u8Path
-  playlistPath
-  playlistTimestamp
-  segmentPath
-}
-fragment FeedStreamParts on FeedStream {
+    fragment FeedStreamParts on FeedStream {
   id
   startTime
   endTime

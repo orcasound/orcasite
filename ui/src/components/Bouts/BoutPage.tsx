@@ -216,7 +216,6 @@ export default function BoutPage({
     () => feedStreamQueryResult.data?.feedStreams?.results ?? [],
     [feedStreamQueryResult],
   );
-  const feedStream = feedStreams[0];
 
   const detections = detectionQueryResult.data?.detections?.results ?? [];
 
@@ -508,12 +507,12 @@ export default function BoutPage({
               minWidth: 130,
             }}
           >
-            {feedStream && (
+            {feedStreams.length > 0 && (
               <BoutPlayer
                 feed={feed}
                 targetTime={targetTime}
                 getStartTime={getPlayerTime}
-                feedStream={feedStream}
+                feedStreams={feedStreams}
                 maxTimeNum={playableLimits.max.valueOf()}
                 onPlayerTimeUpdate={setPlayerTime}
                 setPlayerTimeRef={setPlayerTime}

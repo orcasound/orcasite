@@ -8,7 +8,15 @@ import { getHlsURI } from "@/hooks/useTimestampFetcher";
 
 import { type PlayerStatus } from "./Player";
 import PlayPauseButton from "./PlayPauseButton";
-import { offsetToTime, timeToOffset } from "./streamTime";
+import {
+  atEndOf,
+  clampToStream,
+  nextStream,
+  offsetToTime,
+  streamForTime,
+  streamStart,
+  timeToOffset,
+} from "./streamTime";
 import { type VideoJSPlayer } from "./VideoJS";
 
 const VideoJS = dynamic(() => import("./VideoJS"));
@@ -18,12 +26,25 @@ export type PlayerControls = {
   play: () => void;
   pause: () => void;
   paused: () => boolean;
-  player: VideoJSPlayer;
 };
 
+type BoutFeedStream = Pick<
+  FeedStream,
+  "id" | "playlistTimestamp" | "startTime" | "endTime"
+>;
+
+// A run's playlist has no end tag, so the player waits for more audio rather
+// than ending. Move to the next run once playback is this close to the end.
+const END_OF_RUN_SLACK_MS = 1000;
+
+/**
+ * Plays a feed's audio around a bout. A node writes a new playlist each time
+ * it restarts, which it does every night, so the player plays the run under
+ * the play head and moves to another run when the play head does.
+ */
 export function BoutPlayer({
   feed,
-  feedStream,
+  feedStreams,
   targetTime,
   getStartTime,
   maxTimeNum,
@@ -32,7 +53,8 @@ export function BoutPlayer({
   setPlayerTimeRef,
 }: {
   feed: Pick<Feed, "bucket" | "nodeName">;
-  feedStream: Pick<FeedStream, "bucket" | "playlistTimestamp">;
+  /** Every run of the node in the timeline, in any order. Not empty. */
+  feedStreams: BoutFeedStream[];
   targetTime: Date;
   /**
    * Where the play head is now. The audio's details load only when play is
@@ -45,6 +67,15 @@ export function BoutPlayer({
   onPlayerTimeUpdate?: (time: Date) => void;
   setPlayerTimeRef?: (time: Date) => void;
 }) {
+  // The run being played. Changing it gives the VideoJS component a new key,
+  // so React replaces the player with one for the new run's playlist.
+  const [streamId, setStreamId] = useState(
+    () => streamForTime(feedStreams, getStartTime?.() ?? targetTime)?.id,
+  );
+  const feedStream =
+    feedStreams.find(({ id }) => id === streamId) ??
+    streamForTime(feedStreams, getStartTime?.() ?? targetTime) ??
+    feedStreams[0];
   const playlistTimestamp = feedStream.playlistTimestamp;
   const hlsURI = getHlsURI(
     feed.bucket,
@@ -55,12 +86,20 @@ export function BoutPlayer({
   const [playerStatus, setPlayerStatus] = useState<PlayerStatus>("idle");
   const playerRef = useRef<VideoJSPlayer | null>(null);
   const [playerTime, setPlayerTime] = useState<Date>(targetTime);
+  // Where the play head is, for a player that has not loaded yet
+  const headRef = useRef<Date>(targetTime);
+  // Whether to start playing once the next player is ready
+  const playOnReadyRef = useRef(false);
+  // The run being played, updated as soon as a switch starts rather than
+  // when React next renders, so that two seeks in a row compare correctly
+  const streamIdRef = useRef(feedStream.id);
 
   // video.js calls handleReady once, when it creates the player, so the
   // handlers it adds read the props through this ref to see their latest
   // values rather than those of the first render.
   const props = useRef({
-    playlistTimestamp,
+    feedStream,
+    feedStreams,
     targetTime,
     getStartTime,
     maxTimeNum,
@@ -69,7 +108,8 @@ export function BoutPlayer({
     setPlayerTimeRef,
   });
   props.current = {
-    playlistTimestamp,
+    feedStream,
+    feedStreams,
     targetTime,
     getStartTime,
     maxTimeNum,
@@ -103,14 +143,36 @@ export function BoutPlayer({
     [hlsURI],
   );
 
-  const handleReady = useCallback((player: VideoJSPlayer) => {
-    playerRef.current = player;
-    const currentTime = () =>
-      offsetToTime(props.current.playlistTimestamp, player.currentTime() ?? 0);
+  const moveHead = useCallback((time: Date) => {
+    headRef.current = time;
+    setPlayerTime(time);
+    props.current.setPlayerTimeRef?.(time);
+  }, []);
 
-    props.current.onPlayerInit?.({
-      player: player,
+  // Replace the player with one for another run. Until the new player is
+  // ready, playerRef is null and the controls answer from playOnReadyRef.
+  const switchStream = useCallback(
+    (stream: BoutFeedStream, time: Date, play: boolean) => {
+      clearInterval(intervalRef.current);
+      playerRef.current = null;
+      playOnReadyRef.current = play;
+      streamIdRef.current = stream.id;
+      moveHead(time);
+      setStreamId(stream.id);
+    },
+    [moveHead],
+  );
+
+  // The page keeps these, so they stay the same object across players and
+  // act on whichever player is current.
+  const controls = useMemo<PlayerControls>(
+    () => ({
       play: () => {
+        const player = playerRef.current;
+        if (!player) {
+          playOnReadyRef.current = true;
+          return;
+        }
         try {
           player.play();
         } catch (e) {
@@ -118,13 +180,16 @@ export function BoutPlayer({
         }
       },
       pause: () => {
+        playOnReadyRef.current = false;
         try {
-          player.pause();
+          playerRef.current?.pause();
         } catch (e) {
           console.error(e);
         }
       },
       paused: () => {
+        const player = playerRef.current;
+        if (!player) return !playOnReadyRef.current;
         try {
           return player.paused();
         } catch (e) {
@@ -132,64 +197,101 @@ export function BoutPlayer({
           return true;
         }
       },
-      setPlayerTime: (time: Date) => {
-        player.currentTime(timeToOffset(props.current.playlistTimestamp, time));
-        setPlayerTime(time);
-        props.current.setPlayerTimeRef?.(time);
-      },
-    });
-
-    player.on("playing", () => {
-      setPlayerStatus("playing");
-      // 'ontimeupdate' is slow, so we update a ref with a short
-      // interval for faster updates
-      // https://github.com/videojs/video.js/issues/4322
-      clearInterval(intervalRef.current);
-      intervalRef.current = setInterval(() => {
-        const time = currentTime();
-        props.current.onPlayerTimeUpdate?.(time);
-        // Pause on hitting max time
-        if (time.valueOf() > props.current.maxTimeNum) {
-          player.pause();
+      setPlayerTime: (requested: Date) => {
+        const { feedStreams } = props.current;
+        const stream = streamForTime(feedStreams, requested);
+        if (!stream) return;
+        // A time in the gap between two runs goes to the nearer run's edge
+        const time = clampToStream(stream, requested);
+        const player = playerRef.current;
+        if (stream.id !== streamIdRef.current) {
+          switchStream(stream, time, !controls.paused());
+          return;
         }
-      }, 10);
-    });
-    player.on("pause", () => {
-      setPlayerStatus("paused");
-      clearInterval(intervalRef.current);
-    });
-    player.on("waiting", () => setPlayerStatus("loading"));
-    player.on("error", () => setPlayerStatus("error"));
+        player?.currentTime(timeToOffset(stream.playlistTimestamp, time));
+        moveHead(time);
+      },
+    }),
+    [moveHead, switchStream],
+  );
 
-    player.on("timeupdate", () => setPlayerTime(currentTime()));
+  const handleReady = useCallback(
+    (player: VideoJSPlayer) => {
+      playerRef.current = player;
+      const currentTime = () =>
+        offsetToTime(
+          props.current.feedStream.playlistTimestamp,
+          player.currentTime() ?? 0,
+        );
 
-    player.on("loadedmetadata", () => {
-      // On initial load, go to where the play head is
-      const { getStartTime, targetTime, playlistTimestamp } = props.current;
-      player.currentTime(
-        timeToOffset(playlistTimestamp, getStartTime?.() ?? targetTime),
-      );
-    });
-  }, []);
+      props.current.onPlayerInit?.(controls);
+
+      player.on("playing", () => {
+        setPlayerStatus("playing");
+        // 'ontimeupdate' is slow, so we update a ref with a short
+        // interval for faster updates
+        // https://github.com/videojs/video.js/issues/4322
+        clearInterval(intervalRef.current);
+        intervalRef.current = setInterval(() => {
+          const { feedStream, feedStreams, maxTimeNum, onPlayerTimeUpdate } =
+            props.current;
+          const time = currentTime();
+          onPlayerTimeUpdate?.(time);
+          // Pause on hitting max time
+          if (time.valueOf() > maxTimeNum) {
+            player.pause();
+            return;
+          }
+          // Carry on into the node's next run
+          const next = atEndOf(feedStream, time, END_OF_RUN_SLACK_MS)
+            ? nextStream(feedStreams, feedStream)
+            : undefined;
+          if (next) {
+            switchStream(next, streamStart(next), true);
+          }
+        }, 10);
+      });
+      player.on("pause", () => {
+        setPlayerStatus("paused");
+        clearInterval(intervalRef.current);
+      });
+      player.on("waiting", () => setPlayerStatus("loading"));
+      player.on("error", () => setPlayerStatus("error"));
+
+      player.on("timeupdate", () => setPlayerTime(currentTime()));
+
+      player.on("loadedmetadata", () => {
+        // On initial load, go to where the play head is
+        const { getStartTime, feedStream } = props.current;
+        player.currentTime(
+          timeToOffset(
+            feedStream.playlistTimestamp,
+            getStartTime?.() ?? headRef.current,
+          ),
+        );
+      });
+
+      // Calling play() before the playlist has loaded doesn't reliably start
+      // playback; autoplay leaves it to video.js to start once it can.
+      if (playOnReadyRef.current) {
+        playOnReadyRef.current = false;
+        player.autoplay(true);
+      }
+    },
+    [controls, switchStream],
+  );
 
   const handlePlayPauseClick = () => {
-    const player = playerRef.current;
-
     if (playerStatus === "error") {
       setPlayerStatus("idle");
       return;
     }
 
-    if (!player) {
-      setPlayerStatus("error");
-      return;
-    }
-
     try {
       if (playerStatus === "loading" || playerStatus === "playing") {
-        player.pause();
+        controls.pause();
       } else {
-        player.play();
+        controls.play();
       }
     } catch (e) {
       console.error(e);
@@ -206,7 +308,11 @@ export function BoutPlayer({
           display: "none",
         }}
       >
-        <VideoJS options={playerOptions} onReady={handleReady} />
+        <VideoJS
+          key={feedStream.id}
+          options={playerOptions}
+          onReady={handleReady}
+        />
       </Box>
       <Box
         sx={{
