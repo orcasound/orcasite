@@ -110,6 +110,11 @@ export function BoutPlayer({
     })),
   });
   const refetchLast = playlists.at(-1)?.refetch;
+  const refetchFailed = () =>
+    playlists
+      .filter(({ isError }) => isError)
+      .forEach(({ refetch }) => refetch());
+  const lastSegmentCount = playlists.at(-1)?.data?.length ?? 0;
   // A run whose playlist can't be fetched is left out rather than failing the
   // whole bout. Nothing is joined while any is still loading, so that each
   // run doesn't reload the player as it arrives.
@@ -122,7 +127,7 @@ export function BoutPlayer({
   // time the page passes a new array of runs
   const joinKey = settled
     ? loadedRuns.map((run) => `${run.id}:${run.segments.length}`).join(",")
-    : "";
+    : undefined;
   const loadedRunsRef = useRef(loadedRuns);
   loadedRunsRef.current = loadedRuns;
 
@@ -161,8 +166,12 @@ export function BoutPlayer({
   const sourceRef = useRef(source);
   sourceRef.current = source;
 
+  // The last playlist built, so that a run added and then dropped (its
+  // playlist failed) doesn't reload the player with the same audio
+  const builtKeyRef = useRef<string>(undefined);
   useEffect(() => {
-    if (!joinKey) return;
+    if (joinKey === undefined || joinKey === builtKeyRef.current) return;
+    builtKeyRef.current = joinKey;
     const { text, parts } = joinPlaylists(loadedRunsRef.current);
     if (parts.length === 0) {
       // No run has audio that can be fetched
@@ -189,6 +198,7 @@ export function BoutPlayer({
     setPlayerTimeRef,
     growing,
     refetchLast,
+    lastSegmentCount,
   });
   props.current = {
     getStartTime,
@@ -197,6 +207,7 @@ export function BoutPlayer({
     setPlayerTimeRef,
     growing,
     refetchLast,
+    lastSegmentCount,
   };
 
   const head = useCallback(
@@ -240,12 +251,24 @@ export function BoutPlayer({
    * continues from the play head once it loads.
    */
   const refresh = useCallback(async () => {
-    const { growing, refetchLast } = props.current;
+    const { growing, refetchLast, lastSegmentCount } = props.current;
     if (!growing || !refetchLast) return false;
-    const before = loadedRunsRef.current.at(-1)?.segments.length ?? 0;
     const { data } = await refetchLast();
-    return (data?.length ?? 0) > before;
+    return (data?.length ?? 0) > lastSegmentCount;
   }, []);
+
+  /**
+   * At the end of the audio, fetch the run still recording again, and stop
+   * if it has no more. The listener may have moved on while it was fetched.
+   */
+  const continueOrStop = useCallback(() => {
+    const head = headRef.current;
+    refresh().then((more) => {
+      if (!more && headRef.current === head) setWantPlaying(false);
+    });
+    // setWantPlaying is declared below and stable
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refresh]);
 
   const report = useCallback(() => {
     const loaded = loadedPlayer();
@@ -257,7 +280,12 @@ export function BoutPlayer({
       return;
     }
     headRef.current = time;
-    setPlayerTime(time);
+    // The label shows whole seconds
+    setPlayerTime((shown) =>
+      Math.floor(shown.valueOf() / 1000) === Math.floor(time.valueOf() / 1000)
+        ? shown
+        : time,
+    );
     props.current.onPlayerTimeUpdate?.(time);
     // setWantPlaying is declared below and stable
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -282,9 +310,17 @@ export function BoutPlayer({
 
   useEffect(() => {
     unmountedRef.current = false;
+    const blobUrls = blobUrlsRef;
     return () => {
       unmountedRef.current = true;
       clearInterval(intervalRef.current);
+      // In development React unmounts and mounts again at once, and the
+      // player would then load a revoked playlist
+      setTimeout(() => {
+        if (!unmountedRef.current) return;
+        blobUrls.current.forEach((url) => URL.revokeObjectURL(url));
+        blobUrls.current = [];
+      });
     };
   }, []);
 
@@ -321,10 +357,13 @@ export function BoutPlayer({
         const { player, parts } = loaded;
         // The page moves the play head without always telling the player
         const target = timeToPosition(parts, head());
-        if (target.position >= totalLength(parts) - SEEK_TOLERANCE_S) {
+        if (
+          player.ended() ||
+          target.position >= totalLength(parts) - SEEK_TOLERANCE_S
+        ) {
           // At the end of the audio, play() would start again from the
           // beginning of the earliest run
-          refresh().then((more) => !more && setWantPlaying(false));
+          continueOrStop();
           return;
         }
         if (
@@ -339,7 +378,14 @@ export function BoutPlayer({
       pause: () => setWantPlaying(false),
       paused: () => !wantPlayingRef.current,
     }),
-    [head, loadedPlayer, moveHead, refresh, setWantPlaying, startPlaying],
+    [
+      continueOrStop,
+      head,
+      loadedPlayer,
+      moveHead,
+      setWantPlaying,
+      startPlaying,
+    ],
   );
 
   useEffect(() => {
@@ -356,7 +402,10 @@ export function BoutPlayer({
           // Source does. The engine requires the tracks to be its own.
           nativeAudioTracks: false,
           nativeVideoTracks: false,
-          vhs: { overrideNative: true },
+          // iPhones have ManagedMediaSource rather than MediaSource (iOS
+          // 17.1 and later); without this the engine leaves them to
+          // Safari's own player, which can't play a blob playlist
+          vhs: { overrideNative: true, experimentalUseMMS: true },
         },
         sources: [{ src: initialUrl, type: PLAYLIST }],
       },
@@ -390,7 +439,7 @@ export function BoutPlayer({
       player.on("ended", () => {
         if (!isCurrent()) return;
         // The run still recording may have more audio by now
-        refresh().then((more) => !more && setWantPlaying(false));
+        continueOrStop();
       });
       player.on("loadstart", () => {
         const loading = loadingRef.current;
@@ -406,10 +455,18 @@ export function BoutPlayer({
         player.currentTime(target.position);
         moveHead(target.time);
         loading.loaded = true;
-        // Earlier playlists are no longer needed
-        for (const old of blobUrlsRef.current.filter((u) => u !== loading.url))
+        setErrored(false);
+        // Earlier playlists are no longer needed; one built since, and not
+        // yet given to the player, is
+        const keep = [loading.url, sourceRef.current?.url];
+        for (const old of blobUrlsRef.current) {
+          if (keep.includes(old)) continue;
           URL.revokeObjectURL(old);
-        blobUrlsRef.current = [loading.url];
+          partsByUrlRef.current.delete(old);
+        }
+        blobUrlsRef.current = blobUrlsRef.current.filter((u) =>
+          keep.includes(u),
+        );
         if (wantPlayingRef.current) startPlaying(player);
       };
       player.on("loadedmetadata", handleLoadedMetadata);
@@ -419,7 +476,7 @@ export function BoutPlayer({
       // A newer playlist may have been built while the player was made
       applySource();
     },
-    [applySource, head, moveHead, refresh, setWantPlaying, startPlaying],
+    [applySource, continueOrStop, head, moveHead, setWantPlaying, startPlaying],
   );
 
   const playerStatus: PlayerStatus = errored
@@ -435,6 +492,16 @@ export function BoutPlayer({
   const handlePlayPauseClick = () => {
     if (errored) {
       setErrored(false);
+      if (!sourceRef.current) {
+        // No playlist could be fetched; try again
+        builtKeyRef.current = undefined;
+        refetchFailed();
+        return;
+      }
+      // Load the playlist again and play
+      loadingRef.current = undefined;
+      applySource();
+      controls.play();
       return;
     }
     if (wantPlayingRef.current) controls.pause();

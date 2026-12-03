@@ -137,10 +137,12 @@ describe("positions and times", () => {
 
   it("moves a time in the gap to the nearer run's audio", () => {
     // the first run's audio ends at -9
-    expect(timeToPosition(parts, at(-7))).toEqual({
-      position: 20,
-      time: at(-9),
-    });
+    // just before the join, so that the position and the time are the same
+    // audio
+    const first = timeToPosition(parts, at(-7));
+    expect(first.position).toBeCloseTo(19.99);
+    expect(first.time.valueOf()).toBeCloseTo(at(-9.01).valueOf());
+    expect(positionToTime(parts, first.position)).toEqual(first.time);
     expect(timeToPosition(parts, at(-2))).toEqual({
       position: 20,
       time: at(0),

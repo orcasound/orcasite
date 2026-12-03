@@ -6,6 +6,9 @@
 
 type Segment = { duration: number; uri: string };
 
+// How far before the join a time at the end of an earlier run is put
+const JOIN_GAP_S = 0.01;
+
 /** One run's place in the joined playlist. */
 export type Part = {
   id: string;
@@ -121,7 +124,11 @@ export function timeToPosition(
     }
   }
   if (!best || !Number.isFinite(t)) return { position: 0, time: new Date(NaN) };
-  const offset = Math.min(Math.max(t - best.playlistTimestamp, 0), best.length);
+  // The end of a run that another follows is the next run's start in the
+  // joined playlist, so a time past its audio goes to just before its end
+  const end =
+    best === parts.at(-1) ? best.length : Math.max(0, best.length - JOIN_GAP_S);
+  const offset = Math.min(Math.max(t - best.playlistTimestamp, 0), end);
   return {
     position: best.start + offset,
     time: new Date((best.playlistTimestamp + offset) * 1000),
