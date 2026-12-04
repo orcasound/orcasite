@@ -11,6 +11,7 @@ import {
 import { Detection } from "@/graphql/generated";
 
 import { PlayerControls } from "../Player/BoutPlayer";
+import { offsetToTime } from "../Player/streamTime";
 import { SpectrogramControls } from "./SpectrogramTimeline";
 
 const originalError = console.error.bind(console.error);
@@ -27,7 +28,6 @@ console.error = (...msg) =>
     ) && originalError(...msg);
 
 export default function BoutScrubBar({
-  feedStreamStartTimeNum,
   detections,
   playerTimeRef,
   playerControls,
@@ -35,8 +35,9 @@ export default function BoutScrubBar({
   maxTimeNum,
   spectrogramControls,
 }: {
-  feedStreamStartTimeNum: number;
-  detections: Array<Pick<Detection, "timestamp" | "playerOffset">>;
+  detections: Array<
+    Pick<Detection, "timestamp" | "playlistTimestamp" | "playerOffset">
+  >;
   playerTimeRef: MutableRefObject<Date>;
   playerControls?: MutableRefObject<PlayerControls | undefined>;
   minTimeNum: number;
@@ -48,22 +49,28 @@ export default function BoutScrubBar({
 
   const [playerTime, setPlayerTime] = useState(playerTimeRef.current);
 
-  const startOffset =
-    differenceInMilliseconds(minTime, new Date(feedStreamStartTimeNum)) / 1000;
   const sliderMax = differenceInMilliseconds(maxTime, minTime) / 1000;
   const sliderValue = differenceInMilliseconds(playerTime, minTime) / 1000;
 
-  const marks = detections
-    .sort(({ timestamp: a }, { timestamp: b }) => {
-      const date_a = new Date(a);
-      const date_b = new Date(b);
-
-      // Sort by timestamp, low to high
-      return +date_a - +date_b;
-    })
+  // Numbered in timestamp order, as in the detections table
+  const marks = [...detections]
+    .sort(({ timestamp: a }, { timestamp: b }) => +new Date(a) - +new Date(b))
     .map((d, index) => ({
       label: (index + 1).toString(),
-      value: Number((+d.playerOffset - +startOffset).toFixed(1)),
+      // Where in the audio the listener was, from the detection's own playlist
+      value:
+        differenceInMilliseconds(
+          offsetToTime(d.playlistTimestamp, +d.playerOffset),
+          minTime,
+        ) / 1000,
+    }))
+    // A detection with no playlist, or heard outside the range, has no place
+    .filter(
+      ({ value }) => Number.isFinite(value) && value >= 0 && value <= sliderMax,
+    )
+    .map((mark) => ({
+      ...mark,
+      value: Math.min(Number(mark.value.toFixed(1)), sliderMax),
     }));
 
   useEffect(() => {

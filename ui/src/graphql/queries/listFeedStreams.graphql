@@ -1,3 +1,5 @@
+# Every run of the node that overlaps the timeline. A node restarts every
+# night, so a timeline that crosses local midnight overlaps two runs.
 query listFeedStreams(
   $feedId: String
   $fromDateTime: DateTime!
@@ -16,25 +18,11 @@ query listFeedStreams(
         { endTime: { greaterThanOrEqual: $fromDateTime } }
       ]
     }
-    sort: { field: START_TIME, order: DESC }
-    limit: 2
+    sort: { field: START_TIME, order: ASC }
   ) {
     count
     results {
       ...FeedStreamParts
-
-      feedSegments(
-        filter: {
-          and: [
-            { startTime: { lessThanOrEqual: $toDateTime } }
-            { startTime: { greaterThanOrEqual: $dayBeforeFromDateTime } }
-          ]
-          endTime: { greaterThanOrEqual: $fromDateTime }
-        }
-        sort: { field: START_TIME, order: ASC }
-      ) {
-        ...FeedSegmentParts
-      }
     }
   }
 }
