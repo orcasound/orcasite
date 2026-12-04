@@ -463,8 +463,13 @@ export function BoutPlayer({
     };
   }, [started, mediaTitle, feed.thumbUrl, controls]);
   useEffect(() => {
-    if (started && "mediaSession" in navigator)
-      navigator.mediaSession.playbackState = wantPlaying ? "playing" : "paused";
+    if (!started || !("mediaSession" in navigator)) return;
+    const session = navigator.mediaSession;
+    session.playbackState = wantPlaying ? "playing" : "paused";
+    // Left set, it would override what the browser infers after this page
+    return () => {
+      session.playbackState = "none";
+    };
   }, [started, wantPlaying]);
 
   const playerOptions = useMemo(
