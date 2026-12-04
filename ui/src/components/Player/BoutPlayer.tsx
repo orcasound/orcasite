@@ -126,9 +126,10 @@ export function BoutPlayer({
     }),
   });
   const refetchLast = playlists.at(-1)?.refetch;
-  const refetchFailed = () =>
+  // Runs whose playlist failed or had no segments yet
+  const refetchWithoutAudio = () =>
     playlists
-      .filter(({ isError }) => isError)
+      .filter(({ isError, data }) => isError || data?.length === 0)
       .forEach(({ refetch }) => refetch());
   const lastSegmentCount = playlists.at(-1)?.data?.length ?? 0;
   // A run whose playlist can't be fetched is left out rather than failing the
@@ -512,13 +513,14 @@ export function BoutPlayer({
 
   const handlePlayPauseClick = () => {
     if (errored) {
-      setErrored(false);
       if (!sourceRef.current) {
-        // No playlist could be fetched; try again
+        // No run had audio; fetch again. The error stays until audio loads,
+        // so it still shows if there is none this time either.
         builtKeyRef.current = undefined;
-        refetchFailed();
+        refetchWithoutAudio();
         return;
       }
+      setErrored(false);
       // Load the playlist again and play
       loadingRef.current = undefined;
       applySource();
