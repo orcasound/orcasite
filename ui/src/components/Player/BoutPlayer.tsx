@@ -102,20 +102,28 @@ export function BoutPlayer({
   // its end) is in the key, so a run fetched while it was still recording is
   // fetched once more when it finishes.
   const playlists = useQueries({
-    queries: runs.map((run, i) => ({
-      queryKey: ["runPlaylist", run.url, i < runs.length - 1 || !!run.endTime],
-      queryFn: async () => {
-        // Every run is joined only once all have loaded or failed, so one
-        // that stalls mustn't hold up the rest
-        const response = await fetch(run.url, {
-          signal: AbortSignal.timeout(PLAYLIST_TIMEOUT_MS),
-        });
-        if (!response.ok) throw new Error(`${response.status} ${run.url}`);
-        return parsePlaylist(await response.text(), run.url);
-      },
-      staleTime: Infinity,
-      retry: 2,
-    })),
+    queries: runs.map((run, i) => {
+      const finished = i < runs.length - 1 || !!run.endTime;
+      return {
+        queryKey: ["runPlaylist", run.url, finished],
+        queryFn: async () => {
+          // Every run is joined only once all have loaded or failed, so one
+          // that stalls mustn't hold up the rest
+          const response = await fetch(run.url, {
+            signal: AbortSignal.timeout(PLAYLIST_TIMEOUT_MS),
+          });
+          if (!response.ok) throw new Error(`${response.status} ${run.url}`);
+          return parsePlaylist(await response.text(), run.url);
+        },
+        // A finished run's playlist is kept for the session. One still
+        // recording is fetched again each time a bout page opens, but not
+        // while it plays: a new playlist reloads the player.
+        staleTime: finished ? Infinity : 0,
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+        retry: 2,
+      };
+    }),
   });
   const refetchLast = playlists.at(-1)?.refetch;
   const refetchFailed = () =>
@@ -370,8 +378,13 @@ export function BoutPlayer({
         const { player, parts } = loaded;
         // The page moves the play head without always telling the player
         const target = timeToPosition(parts, head());
+        const offHead =
+          Math.abs((player.currentTime() ?? 0) - target.position) >
+          SEEK_TOLERANCE_S;
+        // An ended player is at the end unless the play head has moved
+        // since; the declared lengths can differ a little from the audio
         if (
-          player.ended() ||
+          (player.ended() && !offHead) ||
           target.position >= totalLength(parts) - SEEK_TOLERANCE_S
         ) {
           // At the end of the audio, play() would start again from the
@@ -379,12 +392,7 @@ export function BoutPlayer({
           continueOrStop();
           return;
         }
-        if (
-          Math.abs((player.currentTime() ?? 0) - target.position) >
-          SEEK_TOLERANCE_S
-        ) {
-          player.currentTime(target.position);
-        }
+        if (offHead) player.currentTime(target.position);
         moveHead(target.time);
         startPlaying(player);
       },
