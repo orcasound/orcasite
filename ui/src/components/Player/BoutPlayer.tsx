@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Feed, FeedStream } from "@/graphql/generated";
 import { getHlsURI } from "@/hooks/useTimestampFetcher";
+import fin512 from "@/public/photos/fin-512x512.png";
 
 import {
   joinPlaylists,
@@ -59,8 +60,11 @@ export function BoutPlayer({
   onPlayerInit,
   onPlayerTimeUpdate,
   setPlayerTimeRef,
+  title,
+  onSkipBackward,
+  onSkipForward,
 }: {
-  feed: Pick<Feed, "bucket" | "nodeName">;
+  feed: Pick<Feed, "bucket" | "nodeName" | "name" | "thumbUrl">;
   /** Every run of the node in the timeline, in any order. Not empty. */
   feedStreams: BoutFeedStream[];
   targetTime: Date;
@@ -74,6 +78,10 @@ export function BoutPlayer({
   onPlayerInit?: (playerControls: PlayerControls) => void;
   onPlayerTimeUpdate?: (time: Date) => void;
   setPlayerTimeRef?: (time: Date) => void;
+  /** What the phone's lock screen calls the audio; the feed's name if unset */
+  title?: string;
+  onSkipBackward?: () => void;
+  onSkipForward?: () => void;
 }) {
   const runs = useMemo(
     () =>
@@ -413,6 +421,51 @@ export function BoutPlayer({
   useEffect(() => {
     onPlayerInit?.(controls);
   }, [onPlayerInit, controls]);
+
+  // The phone's lock screen and the browser's media controls. Set once
+  // playback starts, so that a page that never plays leaves them alone.
+  const mediaTitle = title || feed.name;
+  const skips = useRef({ onSkipBackward, onSkipForward });
+  skips.current = { onSkipBackward, onSkipForward };
+  useEffect(() => {
+    if (!started || !("mediaSession" in navigator)) return;
+    const session = navigator.mediaSession;
+    session.metadata = new MediaMetadata({
+      title: mediaTitle,
+      artist: "Orcasound",
+      artwork: [
+        {
+          src: feed.thumbUrl || fin512.src,
+          sizes: "512x512",
+          type: "image/png",
+        },
+      ],
+    });
+    // Through the controls, so that what should be playing stays in one
+    // place; pausing the media element alone would leave the button wrong
+    session.setActionHandler("play", () => controls.play());
+    session.setActionHandler("pause", () => controls.pause());
+    session.setActionHandler("seekbackward", () =>
+      skips.current.onSkipBackward?.(),
+    );
+    session.setActionHandler("seekforward", () =>
+      skips.current.onSkipForward?.(),
+    );
+    return () => {
+      session.metadata = null;
+      for (const action of [
+        "play",
+        "pause",
+        "seekbackward",
+        "seekforward",
+      ] as const)
+        session.setActionHandler(action, null);
+    };
+  }, [started, mediaTitle, feed.thumbUrl, controls]);
+  useEffect(() => {
+    if (started && "mediaSession" in navigator)
+      navigator.mediaSession.playbackState = wantPlaying ? "playing" : "paused";
+  }, [started, wantPlaying]);
 
   const playerOptions = useMemo(
     () =>

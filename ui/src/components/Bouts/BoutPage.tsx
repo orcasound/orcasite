@@ -536,6 +536,11 @@ export default function BoutPage({
                 onPlayerTimeUpdate={setPlayerTime}
                 setPlayerTimeRef={setPlayerTime}
                 onPlayerInit={setPlayerControls}
+                title={boutName}
+                onSkipBackward={() =>
+                  spectrogramControls.current?.skipBackward()
+                }
+                onSkipForward={() => spectrogramControls.current?.skipForward()}
               />
             )}
           </Box>
