@@ -51,7 +51,8 @@ export function joinPlaylists(
 ): { text: string; parts: Part[] } {
   const sorted = runs
     .filter((run) => run.segments.length > 0)
-    .toSorted((a, b) => a.playlistTimestamp - b.playlistTimestamp);
+    // filter() made a copy; toSorted() is too new for Firefox before 115
+    .sort((a, b) => a.playlistTimestamp - b.playlistTimestamp);
   const parts: Part[] = [];
   const lines: string[] = [];
   let start = 0;

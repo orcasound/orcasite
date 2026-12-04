@@ -36,6 +36,8 @@ const SEEK_TOLERANCE_S = 0.05;
 const REPORT_MS = 10;
 
 const PLAYLIST = "application/x-mpegurl";
+// How long fetching one run's playlist may take; a day's is about 265 KB
+const PLAYLIST_TIMEOUT_MS = 20_000;
 
 /**
  * Plays a feed's audio around a bout. A node writes a new playlist each time
@@ -86,7 +88,8 @@ export function BoutPlayer({
           ),
         }))
         .filter(({ playlistTimestamp }) => Number.isFinite(playlistTimestamp))
-        .toSorted((a, b) => a.playlistTimestamp - b.playlistTimestamp),
+        // filter() made a copy; toSorted() is too new for Firefox before 115
+        .sort((a, b) => a.playlistTimestamp - b.playlistTimestamp),
     [feed.bucket, feed.nodeName, feedStreams],
   );
   // The last run may still be recording, so its playlist may still grow,
@@ -95,13 +98,18 @@ export function BoutPlayer({
   const growing = !!lastRun && !lastRun.endTime;
 
   // Each run's segments. A finished run's playlist never changes. Whether a
-  // run has a successor is in the key, so a run fetched while it was still
-  // recording is fetched again once the next run starts.
+  // run has finished (a later run has started, or the server has recorded
+  // its end) is in the key, so a run fetched while it was still recording is
+  // fetched once more when it finishes.
   const playlists = useQueries({
     queries: runs.map((run, i) => ({
-      queryKey: ["runPlaylist", run.url, i < runs.length - 1],
+      queryKey: ["runPlaylist", run.url, i < runs.length - 1 || !!run.endTime],
       queryFn: async () => {
-        const response = await fetch(run.url);
+        // Every run is joined only once all have loaded or failed, so one
+        // that stalls mustn't hold up the rest
+        const response = await fetch(run.url, {
+          signal: AbortSignal.timeout(PLAYLIST_TIMEOUT_MS),
+        });
         if (!response.ok) throw new Error(`${response.status} ${run.url}`);
         return parsePlaylist(await response.text(), run.url);
       },
