@@ -33,6 +33,7 @@ import {
 } from "@mui/material";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
+import { keepPreviousData } from "@tanstack/react-query";
 import { addMinutes, format, max, min, subDays, subMinutes } from "date-fns";
 import _ from "lodash";
 import { useRouter } from "next/router";
@@ -195,12 +196,24 @@ export default function BoutPage({
   // If feed is present, and there's no pre-set time,
   // get latest stream and last <timeBuffer> minutes of segments.
   // Set time to end of last segment
-  const feedStreamQueryResult = useListFeedStreamsQuery({
-    feedId: feed.id,
-    fromDateTime: timelineStartTime,
-    toDateTime: timelineEndTime,
-    dayBeforeFromDateTime: timelineStartTimeMinusADay,
-  });
+  const feedStreamQueryResult = useListFeedStreamsQuery(
+    {
+      feedId: feed.id,
+      fromDateTime: timelineStartTime,
+      toDateTime: timelineEndTime,
+      dayBeforeFromDateTime: timelineStartTimeMinusADay,
+    },
+    // Without this the runs are briefly empty while the timeline expands,
+    // which unmounts the player mid-playback. Another feed's runs would pair
+    // this feed's node with the wrong playlists, so only for the same feed.
+    {
+      placeholderData: (previous, previousQuery) =>
+        (previousQuery?.queryKey[1] as { feedId?: string } | undefined)
+          ?.feedId === feed.id
+          ? keepPreviousData(previous)
+          : undefined,
+    },
+  );
 
   const detectionQueryResult = useDetectionsQuery({
     feedId: feed.id,
@@ -212,11 +225,14 @@ export default function BoutPage({
     },
   });
 
+  // A run without a playlist timestamp has no audio to play
   const feedStreams = useMemo(
-    () => feedStreamQueryResult.data?.feedStreams?.results ?? [],
+    () =>
+      (feedStreamQueryResult.data?.feedStreams?.results ?? []).filter(
+        ({ playlistTimestamp }) => playlistTimestamp,
+      ),
     [feedStreamQueryResult],
   );
-  const feedStream = feedStreams[0];
 
   const detections = detectionQueryResult.data?.detections?.results ?? [];
 
@@ -457,9 +473,8 @@ export default function BoutPage({
               mx: 2,
             }}
           >
-            {feedStream?.startTime && (
+            {feedStreams.length > 0 && (
               <BoutScrubBar
-                feedStreamStartTimeNum={feedStream.startTime.valueOf()}
                 detections={detections}
                 playerTimeRef={playerTime}
                 playerControls={playerControls}
@@ -511,12 +526,12 @@ export default function BoutPage({
               minWidth: 130,
             }}
           >
-            {feedStream && (
+            {feedStreams.length > 0 && (
               <BoutPlayer
                 feed={feed}
                 targetTime={targetTime}
                 getStartTime={getPlayerTime}
-                feedStream={feedStream}
+                feedStreams={feedStreams}
                 maxTimeNum={playableLimits.max.valueOf()}
                 onPlayerTimeUpdate={setPlayerTime}
                 setPlayerTimeRef={setPlayerTime}
