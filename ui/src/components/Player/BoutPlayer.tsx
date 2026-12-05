@@ -427,6 +427,8 @@ export function BoutPlayer({
   const mediaTitle = title || feed.name;
   const skips = useRef({ onSkipBackward, onSkipForward });
   skips.current = { onSkipBackward, onSkipForward };
+  // Set below, once the play button's handler is defined
+  const playAction = useRef<() => void>(undefined);
   useEffect(() => {
     if (!started || !("mediaSession" in navigator)) return;
     const session = navigator.mediaSession;
@@ -442,8 +444,9 @@ export function BoutPlayer({
       ],
     });
     // Through the controls, so that what should be playing stays in one
-    // place; pausing the media element alone would leave the button wrong
-    session.setActionHandler("play", () => controls.play());
+    // place; pausing the media element alone would leave the button wrong.
+    // Play goes the way the page's button does, so it recovers from errors.
+    session.setActionHandler("play", () => playAction.current?.());
     session.setActionHandler("pause", () => controls.pause());
     session.setActionHandler("seekbackward", () =>
       skips.current.onSkipBackward?.(),
@@ -569,7 +572,9 @@ export function BoutPlayer({
         ? "playing"
         : "loading";
 
-  const handlePlayPauseClick = () => {
+  // Play, loading the playlist again first after an error. Both the page's
+  // button and the lock screen's Play come here.
+  const playOrRecover = () => {
     if (errored) {
       if (!sourceRef.current) {
         // No run had audio; fetch again. The error stays until audio loads,
@@ -579,14 +584,16 @@ export function BoutPlayer({
         return;
       }
       setErrored(false);
-      // Load the playlist again and play
       loadingRef.current = undefined;
       applySource();
-      controls.play();
-      return;
     }
-    if (wantPlayingRef.current) controls.pause();
-    else controls.play();
+    controls.play();
+  };
+  playAction.current = playOrRecover;
+
+  const handlePlayPauseClick = () => {
+    if (!errored && wantPlayingRef.current) controls.pause();
+    else playOrRecover();
   };
   return (
     <div>
