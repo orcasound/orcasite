@@ -75,16 +75,7 @@ config :logger, :console,
   format: "$time $metadata[$level] $message\n",
   metadata: [:request_id]
 
-# Configures Guardian
-config :orcasite, OrcasiteWeb.Guardian,
-  issuer: "orcasite",
-  secret_key: "1Kw9VhSyQWzgZm+Tle5H3/5KkF8frUZpsOsGrhRv99Jbi6fUwQkRCHvWLRPzgtqe"
-
 config :orcasite, env: config_env()
-
-config :orcasite, OrcasiteWeb.Auth.AuthAccessPipeline,
-  module: OrcasiteWeb.Guardian,
-  error_handler: OrcasiteWeb.Auth.AuthErrorHandler
 
 config :orcasite, :ecto_repos, [Orcasite.Repo]
 config :orcasite, :ash_domains, [Orcasite.Notifications, Orcasite.Accounts, Orcasite.Radio]
