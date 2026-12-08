@@ -124,8 +124,8 @@ defmodule OrcasiteWeb.Router do
 
     auth_routes_for Orcasite.Accounts.User, to: OrcasiteWeb.AuthController, path: "/admin"
 
-    sign_out_route OrcasiteWeb.SubscriberAuthController, "/sign-out", as: :auth
-    post "/sign-out", OrcasiteWeb.SubscriberAuthController, :sign_out
+    sign_out_route OrcasiteWeb.AuthController, "/sign-out", as: :auth
+    post "/sign-out", OrcasiteWeb.AuthController, :sign_out
   end
 
   scope "/" do
@@ -150,26 +150,6 @@ defmodule OrcasiteWeb.Router do
     # Subscription routes
     pipe_through :browser
 
-    sign_out_route OrcasiteWeb.SubscriberAuthController, "/subscriber/sign-out",
-      as: :subscriber_auth
-
-    post "/subscriber/sign-out", OrcasiteWeb.SubscriberAuthController, :sign_out
-
-    sign_out_route OrcasiteWeb.SubscriptionAuthController, "/subscription/sign-out",
-      as: :subscription_auth
-
-    post "/subscription/sign-out", OrcasiteWeb.SubscriptionAuthController, :sign_out
-
-    magic_sign_in_route(
-      Orcasite.Notifications.Subscriber,
-      :manage_subscriptions,
-      auth_routes_prefix: "/auth",
-      as: :subscriber,
-      overrides: [OrcasiteWeb.AuthOverrides, AshAuthentication.Phoenix.Overrides.Default],
-      token_as_route_param?: false,
-      path: "/subscriber/manage_subscriptions"
-    )
-
     magic_sign_in_route(
       Orcasite.Notifications.Subscription,
       :unsubscribe,
@@ -182,8 +162,6 @@ defmodule OrcasiteWeb.Router do
 
     auth_routes_for Orcasite.Notifications.Subscription,
       to: OrcasiteWeb.SubscriptionAuthController
-
-    auth_routes_for Orcasite.Notifications.Subscriber, to: OrcasiteWeb.SubscriberAuthController
   end
 
   scope "/" do

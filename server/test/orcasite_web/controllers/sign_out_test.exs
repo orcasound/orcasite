@@ -38,9 +38,10 @@ defmodule OrcasiteWeb.SignOutTest do
     assert conn |> recycle() |> get("/admin") |> redirected_to() == "/admin/sign-in"
   end
 
-  for path <- ["/sign-out", "/s/subscriber/sign-out", "/s/subscription/sign-out"] do
-    test "POST #{path} is routed", %{conn: conn} do
-      assert conn |> post(unquote(path), %{"_method" => "delete"}) |> redirected_to()
-    end
+  test "submitting the confirmation form at /sign-out signs the user out", %{conn: conn} do
+    conn = post(conn, "/sign-out", %{"_method" => "delete"})
+    assert redirected_to(conn) == "/"
+
+    assert conn |> recycle() |> get("/admin") |> redirected_to() == "/admin/sign-in"
   end
 end
