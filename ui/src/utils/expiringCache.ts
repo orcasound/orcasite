@@ -48,6 +48,7 @@ export function expiringCache<T>({
       return value.then(
         (made) => {
           entry.expires = now() + made.ttlMs;
+          dropOldestFinished();
           return made.value;
         },
         (error) => {

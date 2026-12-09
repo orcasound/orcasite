@@ -94,4 +94,23 @@ describe("expiringCache", () => {
     expect(await second).toBe("a");
     expect(slow).toHaveBeenCalledTimes(1);
   });
+
+  it("returns to its limit once a burst of computations finishes", async () => {
+    const { cache } = setup(2);
+    const finishers: (() => void)[] = [];
+    const pending = ["a", "b", "c"].map((key) =>
+      cache.get(
+        key,
+        () =>
+          new Promise((r) =>
+            finishers.push(() => r({ value: key, ttlMs: 1000 })),
+          ),
+      ),
+    );
+    expect(cache.size).toBe(3);
+
+    finishers.forEach((finish) => finish());
+    await Promise.all(pending);
+    expect(cache.size).toBe(2);
+  });
 });
