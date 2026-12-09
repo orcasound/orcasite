@@ -28,7 +28,10 @@ defmodule Orcasite.Accounts.Email do
   the URL's fragment, which browsers never send to the server, so it stays out
   of request logs.
   """
-  def sign_in_path(token), do: ~p"/sign-in/link" <> "#token=" <> URI.encode_www_form(token)
+  # A plain string rather than ~p: the page belongs to the Next UI, so there is
+  # no Phoenix route to check, and ~p needs a running endpoint, which
+  # Orcasite.Release.sign_in_link/1 doesn't have.
+  def sign_in_path(token), do: "/sign-in/link#token=" <> URI.encode_www_form(token)
 
   def mjml_sign_in_link_body(assigns) do
     """

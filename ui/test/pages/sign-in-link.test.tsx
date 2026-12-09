@@ -36,7 +36,7 @@ describe("the page an emailed sign-in link opens", () => {
     expect(window.location.hash).toBe("");
 
     await person.click(button);
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/"));
   });
 
   it("says the link is spent when the server refuses it", async () => {
@@ -53,11 +53,11 @@ describe("the page an emailed sign-in link opens", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /expired or has already been used/i,
     );
-    expect(router.push).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
   });
 
-  it("says the link is unusable when it carries no token", async () => {
-    openLink("");
+  it.each(["", "#token="])("says the link %j is unusable", async (hash) => {
+    openLink(hash);
     renderWithProviders(<SignInLinkPage />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(

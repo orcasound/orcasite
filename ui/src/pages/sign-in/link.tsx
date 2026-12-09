@@ -2,7 +2,7 @@ import { Alert, Button, Typography } from "@mui/material";
 import { useQueryClient } from "@tanstack/react-query";
 import Head from "next/head";
 import { useRouter } from "next/router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { getAuthLayout } from "@/components/layouts/AuthLayout";
 import Link from "@/components/Link";
@@ -21,12 +21,20 @@ const SignInLinkPage: NextPageWithLayout = () => {
   // undefined until the fragment has been read, then null if there was none.
   const [token, setToken] = useState<string | null>();
   const [failed, setFailed] = useState(false);
+  // React may run an effect twice (it does in StrictMode for some versions).
+  // The first run takes the token out of the URL, so a second must not read
+  // the URL again and find it gone.
+  const read = useRef(false);
 
   useEffect(() => {
+    if (read.current) return;
+    read.current = true;
+
     const found = new URLSearchParams(window.location.hash.slice(1)).get(
       "token",
     );
-    setToken(found);
+    // An empty token (a link ending "#token=") is as unusable as none.
+    setToken(found || null);
     // Take the token out of the address bar and the browser's history.
     if (found) {
       window.history.replaceState(
@@ -43,7 +51,8 @@ const SignInLinkPage: NextPageWithLayout = () => {
         await queryClient.invalidateQueries({
           queryKey: useGetCurrentUserQuery.getKey(),
         });
-        router.push("/");
+        // Replace rather than push, so Back doesn't return to a spent link.
+        router.replace("/");
       } else {
         setFailed(true);
       }
@@ -76,6 +85,12 @@ const SignInLinkPage: NextPageWithLayout = () => {
               fullWidth
               disabled={!token || signIn.isPending}
               onClick={() => token && signIn.mutate({ token })}
+              sx={{
+                backgroundColor: (theme) => theme.palette.accent4.main,
+                "&:hover": {
+                  backgroundColor: (theme) => theme.palette.accent4.dark,
+                },
+              }}
             >
               Sign in
             </Button>

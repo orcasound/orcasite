@@ -62,11 +62,24 @@ const SignInPage: NextPageWithLayout = () => {
           onSubmit={requestLink.mutate}
           sent={requestLink.isSuccess}
           submitting={requestLink.isPending}
+          error={
+            requestLink.error ? signInLinkError(requestLink.error) : undefined
+          }
         />
       </main>
     </div>
   );
 };
+
+// The server answers rate_limited when too many links were asked for, for an
+// address or from one place; anything else is a failure to reach it.
+function signInLinkError(error: unknown) {
+  return /rate_limited|Too many/i.test(
+    String(error instanceof Error ? error.message : error),
+  )
+    ? "Too many sign-in links were asked for. Try again in a while."
+    : "We couldn't ask for a sign-in link just now. Please try again.";
+}
 
 SignInPage.getLayout = getAuthLayout;
 

@@ -1,5 +1,5 @@
 defmodule OrcasiteWeb.GraphqlTest.SignInLinkTest do
-  # Changes the shared rate limit settings in one test.
+  # Changes the shared rate limit settings in some tests.
   use OrcasiteWeb.ConnCase, async: false
 
   import OrcasiteWeb.TestSupport.AuthenticationHelper, only: [create_user: 2]
@@ -33,13 +33,33 @@ defmodule OrcasiteWeb.GraphqlTest.SignInLinkTest do
       moderator: true
     )
 
-    [email: email]
+    # Each test gets its own IP address, so the rate limits, which are shared
+    # by every test, can't carry over from one to the next.
+    n = System.unique_integer([:positive])
+
+    conn = %{
+      build_conn()
+      | remote_ip: {10, rem(div(n, 65_536), 256), rem(div(n, 256), 256), rem(n, 256)}
+    }
+
+    [email: email, conn: conn]
   end
 
+  # The lookup and the email happen in the background after the reply. Wait
+  # for them, so a test doesn't end while they still use its database
+  # connection.
   defp request_link(conn, email) do
-    conn
-    |> post("/graphql", %{"query" => @request, "variables" => %{"email" => email}})
-    |> json_response(200)
+    response =
+      conn
+      |> post("/graphql", %{"query" => @request, "variables" => %{"email" => email}})
+      |> json_response(200)
+
+    for pid <- Task.Supervisor.children(Orcasite.TaskSupervisor) do
+      ref = Process.monitor(pid)
+      assert_receive {:DOWN, ^ref, :process, ^pid, _}, 5000
+    end
+
+    response
   end
 
   # The email is sent in the background, so wait for it a little.
@@ -93,22 +113,63 @@ defmodule OrcasiteWeb.GraphqlTest.SignInLinkTest do
              json_response(conn, 200)
   end
 
-  test "stops sending after the hourly limit for the account", %{conn: conn, email: email} do
+  defp with_limits(limits) do
     original = Application.get_env(:orcasite, :sign_in_link_limits)
-    Application.put_env(:orcasite, :sign_in_link_limits, per_account: 2, per_ip: 1000)
+    Application.put_env(:orcasite, :sign_in_link_limits, limits)
 
     on_exit(fn ->
       if original,
         do: Application.put_env(:orcasite, :sign_in_link_limits, original),
         else: Application.delete_env(:orcasite, :sign_in_link_limits)
     end)
+  end
 
-    for _ <- 1..3,
-        do: assert(%{"data" => %{"requestSignInLink" => true}} = request_link(conn, email))
+  defp rate_limited?(response) do
+    match?(%{"errors" => [%{"code" => "rate_limited"} | _]}, response)
+  end
 
+  test "refuses a second link for an address within a minute, account or not",
+       %{conn: conn, email: email} do
+    assert %{"data" => %{"requestSignInLink" => true}} = request_link(conn, email)
     token_from_email(email)
-    token_from_email(email)
+    assert rate_limited?(request_link(conn, email))
     refute_email_sent()
+
+    # The same answer for an address with no account, so the limit doesn't
+    # reveal which addresses have one.
+    assert %{"data" => %{"requestSignInLink" => true}} = request_link(conn, "none@example.com")
+    assert rate_limited?(request_link(conn, "none@example.com"))
+  end
+
+  test "counts an address the same however it is typed", %{conn: conn, email: email} do
+    assert %{"data" => %{"requestSignInLink" => true}} = request_link(conn, email)
+    assert rate_limited?(request_link(conn, " " <> String.upcase(email)))
+  end
+
+  test "refuses more links from one IP address than its hourly limit", %{conn: conn} do
+    with_limits(per_ip_hour: 2)
+
+    assert %{"data" => %{"requestSignInLink" => true}} = request_link(conn, "a@example.com")
+    assert %{"data" => %{"requestSignInLink" => true}} = request_link(conn, "b@example.com")
+    assert rate_limited?(request_link(conn, "c@example.com"))
+  end
+
+  test "closes the sign-in link routes AshAuthentication.Phoenix adds", %{
+    conn: conn,
+    email: email
+  } do
+    assert conn
+           |> post("/admin/user/magic_link/request", %{"user" => %{"email" => email}})
+           |> response(404)
+
+    refute_email_sent()
+    assert conn |> get("/admin/user/magic_link", %{"token" => "x"}) |> response(404)
+  end
+
+  test "the release command says so when there is no such account" do
+    assert ExUnit.CaptureIO.capture_io(fn ->
+             Orcasite.Release.sign_in_link("nobody@example.com")
+           end) =~ "No account has the email address nobody@example.com"
   end
 
   test "the release command makes a link that signs in", %{email: email} do
