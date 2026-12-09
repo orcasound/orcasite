@@ -231,7 +231,10 @@ defmodule OrcasiteWeb.Router do
         |> AshAuthentication.Plug.Helpers.set_actor(:user)
 
       %{clear_session: true} ->
+        # Revoke the session's token as well as dropping the cookie, so that
+        # a copy of the cookie stops working too.
         conn
+        |> AshAuthentication.Plug.Helpers.revoke_session_tokens(:orcasite)
         |> assign(:current_user, nil)
         |> AshAuthentication.Plug.Helpers.set_actor(:user)
         |> clear_session()
