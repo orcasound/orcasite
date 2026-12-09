@@ -77,4 +77,21 @@ describe("expiringCache", () => {
     expect(await cache.get("a", again)).toBe("a2");
     expect(again).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps an entry that is still being made when full", async () => {
+    const { cache } = setup(1);
+    let finish!: (made: { value: string; ttlMs: number }) => void;
+    const slow = vi.fn(
+      () => new Promise<{ value: string; ttlMs: number }>((r) => (finish = r)),
+    );
+
+    const first = cache.get("a", slow);
+    await cache.get("b", async () => ({ value: "b", ttlMs: 1000 }));
+    const second = cache.get("a", slow);
+    finish({ value: "a", ttlMs: 1000 });
+
+    expect(await first).toBe("a");
+    expect(await second).toBe("a");
+    expect(slow).toHaveBeenCalledTimes(1);
+  });
 });

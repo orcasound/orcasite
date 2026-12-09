@@ -79,13 +79,21 @@ export default async function handler(
     return;
   }
 
-  const { body, maxAge } = await cards.get(`${kind}/${id ?? ""}`, async () => {
-    const made = await drawCard(kind, await load());
-    return { value: made, ttlMs: made.maxAge * 1000 };
-  });
+  const { body, maxAge, drawnAt } = await cards.get(
+    `${kind}/${id ?? ""}`,
+    async () => {
+      const made = await drawCard(kind, await load());
+      return { value: made, ttlMs: made.maxAge * 1000 };
+    },
+  );
+  // A card drawn a while ago may be kept only for the rest of its time.
+  const age = Math.floor((Date.now() - drawnAt) / 1000);
 
   res.setHeader("Content-Type", "image/png");
-  res.setHeader("Cache-Control", `public, max-age=${maxAge}`);
+  res.setHeader(
+    "Cache-Control",
+    `public, max-age=${Math.max(0, maxAge - age)}`,
+  );
   res.status(200).send(body);
 }
 
@@ -94,14 +102,16 @@ export default async function handler(
 // those crawlers don't share a cache, so without this the server drew the same
 // card over a thousand times in a few hours and ran out of memory (#1028).
 // Cards are at most a few hundred kilobytes, so 50 of them fit easily.
-const cards = expiringCache<{ body: Buffer; maxAge: number }>({
+const cards = expiringCache<Drawn>({
   maxEntries: 50,
 });
+
+type Drawn = { body: Buffer; maxAge: number; drawnAt: number };
 
 async function drawCard(
   kind: string,
   preview: SharePreview | null,
-): Promise<{ body: Buffer; maxAge: number }> {
+): Promise<Drawn> {
   // The site's and feeds' cards rarely change, so they are kept for a day.
   // Report and bout cards follow their pages, which regenerate after a minute
   // and change when a moderator hides a report or edits a bout, so they are
@@ -123,7 +133,7 @@ async function drawCard(
     body = await renderCard(card, undefined);
   }
 
-  return { body, maxAge: stable ? 86400 : 300 };
+  return { body, maxAge: stable ? 86400 : 300, drawnAt: Date.now() };
 }
 
 async function renderCard(
