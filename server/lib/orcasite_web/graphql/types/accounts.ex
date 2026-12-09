@@ -184,15 +184,23 @@ defmodule OrcasiteWeb.Graphql.Types.Accounts do
   # is the same whether or not an account exists. The per-minute limit stops
   # someone flooding a moderator's inbox; the per-IP limit stops someone
   # mailing many people.
+  #
+  # The IP check comes first, and the checks stop at the first refusal, so a
+  # refused request creates no counter for its address. Addresses longer than
+  # any email address can be are counted as one, so nobody can fill memory
+  # with counters for made-up addresses.
+  @max_email_length 254
+
   defp sign_in_link_allowed?(email, context) do
     address = email |> String.trim() |> String.downcase()
+    address = if String.length(address) > @max_email_length, do: "too-long", else: address
     ip = get_in(context, [:context, :actor_ip]) || "unknown"
     limits = sign_in_link_limits()
 
     checks = [
+      {"sign_in_link:ip:#{ip}:hour", :timer.hours(1), limits.per_ip_hour},
       {"sign_in_link:address:#{address}:minute", :timer.minutes(1), limits.per_address_minute},
-      {"sign_in_link:address:#{address}:hour", :timer.hours(1), limits.per_address_hour},
-      {"sign_in_link:ip:#{ip}:hour", :timer.hours(1), limits.per_ip_hour}
+      {"sign_in_link:address:#{address}:hour", :timer.hours(1), limits.per_address_hour}
     ]
 
     if Enum.all?(checks, fn {key, scale, limit} -> under_limit?(key, scale, limit) end) do

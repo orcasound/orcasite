@@ -20,7 +20,12 @@ const SignInLinkPage: NextPageWithLayout = () => {
   const queryClient = useQueryClient();
   // undefined until the fragment has been read, then null if there was none.
   const [token, setToken] = useState<string | null>();
-  const [failed, setFailed] = useState(false);
+  // "rejected": the server refused the token. "unreachable": the request
+  // failed, so the link may still be good and can be tried again.
+  const [failed, setFailed] = useState<"rejected" | "unreachable">();
+  // Set once signed in, so the button stays off while the page navigates
+  // away and the spent token can't be sent a second time.
+  const [signedIn, setSignedIn] = useState(false);
   // React may run an effect twice (it does in StrictMode for some versions).
   // The first run takes the token out of the URL, so a second must not read
   // the URL again and find it gone.
@@ -48,19 +53,20 @@ const SignInLinkPage: NextPageWithLayout = () => {
   const signIn = useSignInWithLinkMutation({
     onSuccess: async ({ signInWithLink }) => {
       if (signInWithLink?.user) {
+        setSignedIn(true);
         await queryClient.invalidateQueries({
           queryKey: useGetCurrentUserQuery.getKey(),
         });
         // Replace rather than push, so Back doesn't return to a spent link.
         router.replace("/");
       } else {
-        setFailed(true);
+        setFailed("rejected");
       }
     },
-    onError: () => setFailed(true),
+    onError: () => setFailed("unreachable"),
   });
 
-  const unusable = failed || token === null;
+  const unusable = failed === "rejected" || token === null;
 
   return (
     <div>
@@ -79,12 +85,22 @@ const SignInLinkPage: NextPageWithLayout = () => {
             <Typography variant="body1" sx={{ textAlign: "center", mb: 2 }}>
               Sign in to Orcasound with the link from your email.
             </Typography>
+            {failed === "unreachable" && (
+              <Alert severity="error" sx={{ mb: 2 }}>
+                We couldn&apos;t reach Orcasound. Your link should still work,
+                so please try again.
+              </Alert>
+            )}
             <Button
               variant="contained"
               size="large"
               fullWidth
-              disabled={!token || signIn.isPending}
-              onClick={() => token && signIn.mutate({ token })}
+              disabled={!token || signIn.isPending || signedIn}
+              onClick={() => {
+                if (!token) return;
+                setFailed(undefined);
+                signIn.mutate({ token });
+              }}
               sx={{
                 backgroundColor: (theme) => theme.palette.accent4.main,
                 "&:hover": {
