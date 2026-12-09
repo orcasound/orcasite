@@ -79,15 +79,22 @@ export default async function handler(
     return;
   }
 
-  const { body, maxAge, drawnAt } = await cards.get(
+  const { body, maxAge, readAt } = await cards.get(
     `${kind}/${id ?? ""}`,
     async () => {
-      const made = await drawCard(kind, await load());
-      return { value: made, ttlMs: made.maxAge * 1000 };
+      // A card's lifetime counts from when its record was read, not from
+      // when drawing finished, so a slow draw doesn't keep a since-hidden
+      // report's card for longer than promised.
+      const readAt = Date.now();
+      const made = { ...(await drawCard(kind, await load())), readAt };
+      return {
+        value: made,
+        ttlMs: Math.max(0, made.maxAge * 1000 - (Date.now() - readAt)),
+      };
     },
   );
-  // A card drawn a while ago may be kept only for the rest of its time.
-  const age = Math.floor((Date.now() - drawnAt) / 1000);
+  // A card made a while ago may be kept only for the rest of its time.
+  const age = Math.floor((Date.now() - readAt) / 1000);
 
   res.setHeader("Content-Type", "image/png");
   res.setHeader(
@@ -102,11 +109,15 @@ export default async function handler(
 // those crawlers don't share a cache, so without this the server drew the same
 // card over a thousand times in a few hours and ran out of memory (#1028).
 // Cards are at most a few hundred kilobytes, so 50 of them fit easily.
-const cards = expiringCache<Drawn>({
+// A lookup that hasn't finished in 20 seconds is abandoned, so that a stalled
+// API call can't hold up every later request for the same card. Crawlers
+// give up on a preview image well before that.
+const cards = expiringCache<Drawn & { readAt: number }>({
   maxEntries: 50,
+  timeoutMs: 20_000,
 });
 
-type Drawn = { body: Buffer; maxAge: number; drawnAt: number };
+type Drawn = { body: Buffer; maxAge: number };
 
 async function drawCard(
   kind: string,
@@ -133,7 +144,7 @@ async function drawCard(
     body = await renderCard(card, undefined);
   }
 
-  return { body, maxAge: stable ? 86400 : 300, drawnAt: Date.now() };
+  return { body, maxAge: stable ? 86400 : 300 };
 }
 
 async function renderCard(

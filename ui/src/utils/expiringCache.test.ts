@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { expiringCache } from "./expiringCache";
+import { CacheTimeoutError, expiringCache } from "./expiringCache";
 
 function setup(maxEntries = 10) {
   let time = 0;
-  const cache = expiringCache<string>({ maxEntries, now: () => time });
+  const cache = expiringCache<string>({
+    maxEntries,
+    timeoutMs: 60_000,
+    now: () => time,
+  });
   return {
     cache,
     advance: (ms: number) => {
@@ -112,5 +116,28 @@ describe("expiringCache", () => {
     finishers.forEach((finish) => finish());
     await Promise.all(pending);
     expect(cache.size).toBe(2);
+  });
+
+  it("gives up on a computation that stalls, so the next caller starts afresh", async () => {
+    vi.useFakeTimers();
+    try {
+      const cache = expiringCache<string>({ maxEntries: 10, timeoutMs: 1000 });
+      const stalled = cache.get("k", () => new Promise<never>(() => undefined));
+      const waiting = cache.get("k", async () => ({
+        value: "unused",
+        ttlMs: 1,
+      }));
+
+      vi.advanceTimersByTime(1000);
+      await expect(stalled).rejects.toThrow(CacheTimeoutError);
+      await expect(waiting).rejects.toThrow(CacheTimeoutError);
+      expect(cache.size).toBe(0);
+
+      const make = vi.fn(async () => ({ value: "a", ttlMs: 1000 }));
+      expect(await cache.get("k", make)).toBe("a");
+      expect(make).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
