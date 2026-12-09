@@ -199,6 +199,16 @@ The `POOL_SIZE` config var is necessary due to the current Postgres db having 20
 
 Application logs are collected by [Mezmo](https://www.mezmo.com/).
 
+## Signing in
+
+Moderators sign in with a password or with a link emailed to them. A link works once, for 15 minutes. Where mail is kept on the server instead of being sent (local development, and Heroku review apps), the emails, sign-in links included, are at `/dev/mailbox`. Everywhere else that page returns 404.
+
+On an app that sends real mail, such as dev or staging, anyone with Heroku access can print a sign-in link for an account instead:
+
+```shell
+heroku run -a <app_name> -- _build/prod/rel/orcasite/bin/orcasite eval 'Orcasite.Release.sign_in_link("moderator@example.com")'
+```
+
 ## Emails
 
 Orcasite uses MJML for email templating. There are a few online MJML renderers, including: [mjml.io](https://mjml.io/try-it-live) and [grapes.js](https://grapesjs.com/demo-mjml.html)

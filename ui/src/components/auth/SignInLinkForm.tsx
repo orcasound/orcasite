@@ -1,0 +1,54 @@
+import { Alert, Button, TextField } from "@mui/material";
+import { FormEvent, useState } from "react";
+
+type SignInLinkFormProps = {
+  onSubmit: (args: { email: string }) => void;
+  // Set once the request has been made. The reply is the same whether or not
+  // the address has an account, so the message is too.
+  sent?: boolean;
+  submitting?: boolean;
+};
+
+export default function SignInLinkForm({
+  onSubmit,
+  sent,
+  submitting,
+}: SignInLinkFormProps) {
+  const [email, setEmail] = useState("");
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    onSubmit({ email });
+  };
+
+  return (
+    <form onSubmit={handleSubmit} aria-label="Sign in with an emailed link">
+      <TextField
+        label="Email for a sign-in link"
+        variant="outlined"
+        margin="normal"
+        type="email"
+        required
+        fullWidth
+        value={email}
+        onChange={(event) => setEmail(event.target.value)}
+      />
+      {sent && (
+        <Alert severity="info" sx={{ marginTop: 2, marginBottom: 2 }}>
+          If there&apos;s an Orcasound account for that address, we&apos;ve
+          emailed it a link. The link works once, for the next 15 minutes.
+        </Alert>
+      )}
+      <Button
+        type="submit"
+        variant="outlined"
+        size="large"
+        fullWidth
+        disabled={submitting}
+        sx={{ marginTop: 2 }}
+      >
+        Email me a sign-in link
+      </Button>
+    </form>
+  );
+}
