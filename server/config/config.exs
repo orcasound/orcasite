@@ -134,6 +134,10 @@ config :spark, :formatter,
 config :ex_aws,
   region: "us-west-2"
 
+# A sign-in link whose token is invalid or used fails with an error, rather than
+# succeeding with no user.
+config :ash_authentication, return_error_on_invalid_magic_link_token?: true
+
 config :hammer,
   backend: {Hammer.Backend.ETS, [expiry_ms: 60_000 * 60 * 4, cleanup_interval_ms: 60_000 * 10]}
 

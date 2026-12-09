@@ -1,0 +1,14 @@
+mutation signInWithLink($token: String!) {
+  signInWithLink(input: { token: $token }) {
+    user {
+      id
+      email
+      admin
+      moderator
+    }
+    errors {
+      code
+      message
+    }
+  }
+}

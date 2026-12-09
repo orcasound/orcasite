@@ -6,7 +6,11 @@ defmodule OrcasiteWeb.Endpoint do
     store: :cookie,
     key: "_orcasite_key",
     signing_salt: "SMhQTaMpt8AcmIFwcY6BSYb6EMP+OTFx",
-    same_site: "Lax"
+    same_site: "Lax",
+    # Keep people signed in across browser restarts. Without this the cookie
+    # ended with the browser session, which costs an email round trip each
+    # time for someone who signs in by link.
+    max_age: 60 * 24 * 60 * 60
   ]
 
   if Mix.env() == :dev do

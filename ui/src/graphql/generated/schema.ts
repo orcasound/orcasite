@@ -2637,6 +2637,10 @@ export type RequestPasswordResetInput = {
   email: Scalars["String"]["input"];
 };
 
+export type RequestSignInLinkInput = {
+  email: Scalars["String"]["input"];
+};
+
 export type RootMutationType = {
   __typename?: "RootMutationType";
   cancelCandidateNotifications: CancelCandidateNotificationsResult;
@@ -2653,6 +2657,7 @@ export type RootMutationType = {
   /** Register a new user with a username and password. */
   registerWithPassword: RegisterWithPasswordResult;
   requestPasswordReset?: Maybe<Scalars["Boolean"]["output"]>;
+  requestSignInLink?: Maybe<Scalars["Boolean"]["output"]>;
   resetPassword?: Maybe<PasswordResetResult>;
   /** Seed feeds, then the rest of the resources */
   seedAll: Array<Seed>;
@@ -2661,6 +2666,7 @@ export type RootMutationType = {
   seedResource: SeedResourceResult;
   setBoutTagCertainty: SetBoutTagCertaintyResult;
   setDetectionVisible: SetDetectionVisibleResult;
+  signInWithLink?: Maybe<SignInWithLinkResult>;
   signInWithPassword?: Maybe<SignInWithPasswordResult>;
   signOut?: Maybe<Scalars["Boolean"]["output"]>;
   submitDetection: SubmitDetectionResult;
@@ -2713,6 +2719,10 @@ export type RootMutationTypeRequestPasswordResetArgs = {
   input: RequestPasswordResetInput;
 };
 
+export type RootMutationTypeRequestSignInLinkArgs = {
+  input: RequestSignInLinkInput;
+};
+
 export type RootMutationTypeResetPasswordArgs = {
   input: PasswordResetInput;
 };
@@ -2737,6 +2747,10 @@ export type RootMutationTypeSetBoutTagCertaintyArgs = {
 export type RootMutationTypeSetDetectionVisibleArgs = {
   id: Scalars["ID"]["input"];
   input?: InputMaybe<SetDetectionVisibleInput>;
+};
+
+export type RootMutationTypeSignInWithLinkArgs = {
+  input: SignInWithLinkInput;
 };
 
 export type RootMutationTypeSignInWithPasswordArgs = {
@@ -3023,6 +3037,16 @@ export type SetDetectionVisibleResult = {
   errors: Array<MutationError>;
   /** The successful result of the mutation */
   result?: Maybe<Detection>;
+};
+
+export type SignInWithLinkInput = {
+  token: Scalars["String"]["input"];
+};
+
+export type SignInWithLinkResult = {
+  __typename?: "SignInWithLinkResult";
+  errors?: Maybe<Array<Maybe<MutationError>>>;
+  user?: Maybe<User>;
 };
 
 export type SignInWithPasswordInput = {

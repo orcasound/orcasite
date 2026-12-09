@@ -1,10 +1,15 @@
+import { Divider } from "@mui/material";
 import Head from "next/head";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import SignInForm from "@/components/auth/SignInForm";
+import SignInLinkForm from "@/components/auth/SignInLinkForm";
 import { getAuthLayout } from "@/components/layouts/AuthLayout";
-import { useSignInWithPasswordMutation } from "@/graphql/generated";
+import {
+  useRequestSignInLinkMutation,
+  useSignInWithPasswordMutation,
+} from "@/graphql/generated";
 import type { NextPageWithLayout } from "@/pages/_app";
 
 const SignInPage: NextPageWithLayout = () => {
@@ -42,6 +47,8 @@ const SignInPage: NextPageWithLayout = () => {
     },
   });
 
+  const requestLink = useRequestSignInLinkMutation();
+
   return (
     <div>
       <Head>
@@ -50,6 +57,12 @@ const SignInPage: NextPageWithLayout = () => {
 
       <main>
         <SignInForm onSubmit={submitSignIn.mutate} errors={errors} />
+        <Divider sx={{ my: 3 }}>or</Divider>
+        <SignInLinkForm
+          onSubmit={requestLink.mutate}
+          sent={requestLink.isSuccess}
+          submitting={requestLink.isPending}
+        />
       </main>
     </div>
   );

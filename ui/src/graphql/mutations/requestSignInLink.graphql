@@ -1,0 +1,3 @@
+mutation requestSignInLink($email: String!) {
+  requestSignInLink(input: { email: $email })
+}
