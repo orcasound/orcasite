@@ -7,12 +7,14 @@ type SignInLinkFormProps = {
   // the address has an account, so the message is too.
   sent?: boolean;
   submitting?: boolean;
+  error?: string;
 };
 
 export default function SignInLinkForm({
   onSubmit,
   sent,
   submitting,
+  error,
 }: SignInLinkFormProps) {
   const [email, setEmail] = useState("");
 
@@ -33,6 +35,11 @@ export default function SignInLinkForm({
         value={email}
         onChange={(event) => setEmail(event.target.value)}
       />
+      {error && (
+        <Alert severity="error" sx={{ marginTop: 2, marginBottom: 2 }}>
+          {error}
+        </Alert>
+      )}
       {sent && (
         <Alert severity="info" sx={{ marginTop: 2, marginBottom: 2 }}>
           If there&apos;s an Orcasound account for that address, we&apos;ve

@@ -20,11 +20,19 @@ describe("SignInLinkForm", () => {
     expect(onSubmit).toHaveBeenCalledWith({ email: "orca@example.test" });
   });
 
-  it("says the same thing once sent, whether or not the account exists", () => {
+  it("says a link was sent without saying whether the account exists", () => {
     renderWithProviders(<SignInLinkForm onSubmit={vi.fn()} sent />);
 
     expect(screen.getByRole("alert")).toHaveTextContent(
       /if there's an orcasound account for that address/i,
     );
+  });
+
+  it("shows an error it is given", () => {
+    renderWithProviders(
+      <SignInLinkForm onSubmit={vi.fn()} error="Too many links" />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Too many links");
   });
 });

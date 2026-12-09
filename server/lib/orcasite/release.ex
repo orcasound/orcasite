@@ -32,11 +32,20 @@ defmodule Orcasite.Release do
 
     {:ok, link, _} =
       Ecto.Migrator.with_repo(Orcasite.Repo, fn _repo ->
-        {:ok, user} = Orcasite.Accounts.User.by_email(email, authorize?: false)
-        strategy = AshAuthentication.Info.strategy!(Orcasite.Accounts.User, :magic_link)
-        {:ok, token} = AshAuthentication.Strategy.MagicLink.request_token_for(strategy, user)
+        require Ash.Query
 
-        base_url() <> Orcasite.Accounts.Email.sign_in_path(token)
+        Orcasite.Accounts.User
+        |> Ash.Query.filter(email == ^email)
+        |> Ash.read_one!(authorize?: false)
+        |> case do
+          nil ->
+            "No account has the email address #{email}."
+
+          user ->
+            strategy = AshAuthentication.Info.strategy!(Orcasite.Accounts.User, :magic_link)
+            {:ok, token} = AshAuthentication.Strategy.MagicLink.request_token_for(strategy, user)
+            base_url() <> Orcasite.Accounts.Email.sign_in_path(token)
+        end
       end)
 
     IO.puts(link)

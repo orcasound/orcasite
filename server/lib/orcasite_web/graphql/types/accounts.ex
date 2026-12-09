@@ -61,18 +61,29 @@ defmodule OrcasiteWeb.Graphql.Types.Accounts do
     end
 
     # Returns true whether or not the address has an account, so that this
-    # can't be used to find out who has one.
+    # can't be used to find out who has one. When a limit is reached it
+    # returns a rate_limited error, again whether or not the account exists.
     field :request_sign_in_link, type: :boolean do
       arg(:input, non_null(:request_sign_in_link_input))
 
       resolve(fn _, %{input: %{email: email}}, resolution ->
-        if sign_in_link_allowed_from?(resolution.context) do
-          User
-          |> AshAuthentication.Info.strategy!(:magic_link)
-          |> AshAuthentication.Strategy.action(:request, %{"email" => email})
-        end
+        case sign_in_link_allowed?(email, resolution.context) do
+          :ok ->
+            # Look the address up and send the email after replying, so the
+            # reply takes the same time whether or not the account exists.
+            Task.Supervisor.start_child(Orcasite.TaskSupervisor, fn ->
+              User
+              |> AshAuthentication.Info.strategy!(:magic_link)
+              |> AshAuthentication.Strategy.action(:request, %{"email" => email})
+            end)
 
-        {:ok, true}
+            {:ok, true}
+
+          :rate_limited ->
+            {:error,
+             message: "Too many sign-in links were asked for. Try again later.",
+             code: "rate_limited"}
+        end
       end)
     end
 
@@ -157,20 +168,54 @@ defmodule OrcasiteWeb.Graphql.Types.Accounts do
     end
   end
 
-  # Limits how many links one IP address can ask for, across all addresses,
-  # so the form can't be used to mail many people. The limit for each account
-  # is in Orcasite.Accounts.SignInLinkSender.
-  defp sign_in_link_allowed_from?(context) do
-    ip = get_in(context, [:context, :actor_ip]) || "unknown"
-    %{per_ip: limit} = Orcasite.Accounts.SignInLinkSender.limits()
+  @doc """
+  How many sign-in links may be asked for: for one address, an hour and a
+  minute; and from one IP address, an hour. Set `:sign_in_link_limits` to
+  change them.
+  """
+  def sign_in_link_limits do
+    Map.merge(
+      %{per_address_hour: 5, per_address_minute: 1, per_ip_hour: 20},
+      Map.new(Application.get_env(:orcasite, :sign_in_link_limits, []))
+    )
+  end
 
-    case Hammer.check_rate("sign_in_link:ip:#{ip}", :timer.hours(1), limit) do
+  # Keyed on the address as typed rather than on the account, so the answer
+  # is the same whether or not an account exists. The per-minute limit stops
+  # someone flooding a moderator's inbox; the per-IP limit stops someone
+  # mailing many people.
+  defp sign_in_link_allowed?(email, context) do
+    address = email |> String.trim() |> String.downcase()
+    ip = get_in(context, [:context, :actor_ip]) || "unknown"
+    limits = sign_in_link_limits()
+
+    checks = [
+      {"sign_in_link:address:#{address}:minute", :timer.minutes(1), limits.per_address_minute},
+      {"sign_in_link:address:#{address}:hour", :timer.hours(1), limits.per_address_hour},
+      {"sign_in_link:ip:#{ip}:hour", :timer.hours(1), limits.per_ip_hour}
+    ]
+
+    if Enum.all?(checks, fn {key, scale, limit} -> under_limit?(key, scale, limit) end) do
+      :ok
+    else
+      Logger.info("Sign-in link refused: too many asked for from #{ip}")
+      :rate_limited
+    end
+  end
+
+  defp under_limit?(key, scale, limit) do
+    case Hammer.check_rate(key, scale, limit) do
       {:allow, _count} ->
         true
 
       {:deny, _limit} ->
-        Logger.info("Sign-in link not sent: too many requested from #{ip}")
         false
+
+      # If the limiter itself fails, let the request through rather than
+      # stop everyone signing in.
+      {:error, reason} ->
+        Logger.error("Rate limiter failed for #{key}: #{inspect(reason)}")
+        true
     end
   end
 
