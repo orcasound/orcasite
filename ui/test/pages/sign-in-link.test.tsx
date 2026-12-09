@@ -64,4 +64,35 @@ describe("the page an emailed sign-in link opens", () => {
       /expired or has already been used/i,
     );
   });
+
+  it("keeps the button off once signed in, while the page moves on", async () => {
+    openLink("#token=abc.def");
+    stubGraphql({
+      signInWithLink: () => ({ signInWithLink: { user, errors: null } }),
+      getCurrentUser: () => ({ currentUser: user }),
+    });
+
+    const { user: person, router } = renderWithProviders(<SignInLinkPage />);
+    const button = await screen.findByRole("button", { name: /sign in/i });
+    await person.click(button);
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalled());
+    expect(button).toBeDisabled();
+  });
+
+  it("offers a retry when the server can't be reached", async () => {
+    openLink("#token=abc.def");
+    const fetch = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetch);
+
+    const { user: person } = renderWithProviders(<SignInLinkPage />);
+    await person.click(await screen.findByRole("button", { name: /sign in/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /couldn't reach orcasound/i,
+    );
+    expect(screen.getByRole("button", { name: /sign in/i })).toBeEnabled();
+  });
 });

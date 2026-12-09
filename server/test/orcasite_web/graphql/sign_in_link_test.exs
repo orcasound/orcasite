@@ -98,7 +98,7 @@ defmodule OrcasiteWeb.GraphqlTest.SignInLinkTest do
   end
 
   test "answers the same for an address with no account, and sends nothing", %{conn: conn} do
-    assert %{"data" => %{"requestSignInLink" => true}} = request_link(conn, "nobody@example.com")
+    assert %{"data" => %{"requestSignInLink" => true}} = request_link(conn, unused_address())
     refute_email_sent()
   end
 
@@ -124,6 +124,9 @@ defmodule OrcasiteWeb.GraphqlTest.SignInLinkTest do
     end)
   end
 
+  # An address no other test uses, since the limits are shared by all tests.
+  defp unused_address, do: "nobody-#{System.unique_integer([:positive])}@example.com"
+
   defp rate_limited?(response) do
     match?(%{"errors" => [%{"code" => "rate_limited"} | _]}, response)
   end
@@ -137,8 +140,9 @@ defmodule OrcasiteWeb.GraphqlTest.SignInLinkTest do
 
     # The same answer for an address with no account, so the limit doesn't
     # reveal which addresses have one.
-    assert %{"data" => %{"requestSignInLink" => true}} = request_link(conn, "none@example.com")
-    assert rate_limited?(request_link(conn, "none@example.com"))
+    none = unused_address()
+    assert %{"data" => %{"requestSignInLink" => true}} = request_link(conn, none)
+    assert rate_limited?(request_link(conn, none))
   end
 
   test "counts an address the same however it is typed", %{conn: conn, email: email} do
@@ -149,9 +153,23 @@ defmodule OrcasiteWeb.GraphqlTest.SignInLinkTest do
   test "refuses more links from one IP address than its hourly limit", %{conn: conn} do
     with_limits(per_ip_hour: 2)
 
-    assert %{"data" => %{"requestSignInLink" => true}} = request_link(conn, "a@example.com")
-    assert %{"data" => %{"requestSignInLink" => true}} = request_link(conn, "b@example.com")
-    assert rate_limited?(request_link(conn, "c@example.com"))
+    assert %{"data" => %{"requestSignInLink" => true}} = request_link(conn, unused_address())
+    assert %{"data" => %{"requestSignInLink" => true}} = request_link(conn, unused_address())
+    assert rate_limited?(request_link(conn, unused_address()))
+  end
+
+  test "a request refused for its IP address leaves no counter for the address", %{conn: conn} do
+    with_limits(per_ip_hour: 1)
+
+    fresh = unused_address()
+
+    assert %{"data" => %{"requestSignInLink" => true}} = request_link(conn, unused_address())
+    assert rate_limited?(request_link(conn, fresh))
+
+    for {window, scale} <- [minute: :timer.minutes(1), hour: :timer.hours(1)] do
+      assert {:ok, {0, _, _, _, _}} =
+               Hammer.inspect_bucket("sign_in_link:address:#{fresh}:#{window}", scale, 5)
+    end
   end
 
   test "closes the sign-in link routes AshAuthentication.Phoenix adds", %{
