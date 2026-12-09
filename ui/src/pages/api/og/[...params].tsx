@@ -23,6 +23,7 @@ import path from "node:path";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { ImageResponse } from "next/og";
 
+import { expiringCache } from "@/utils/expiringCache";
 import {
   CARD_HEIGHT,
   CARD_WIDTH,
@@ -67,17 +68,40 @@ export default async function handler(
 ) {
   const [kind, id, ...rest] = ([] as string[]).concat(req.query.params ?? []);
 
-  let preview: SharePreview | null = null;
+  let load: () => Promise<SharePreview | null>;
   if (kind === "site" && !id) {
-    preview = sitePreview();
+    load = async () => sitePreview();
   } else if (kind && id && !rest.length && Object.hasOwn(LOADERS, kind)) {
-    const [field, load] = LOADERS[kind];
-    preview = await previewOrNull(() => load(id), field, id);
+    const [field, loader] = LOADERS[kind];
+    load = () => previewOrNull(() => loader(id), field, id);
   } else {
     res.status(404).end();
     return;
   }
 
+  const { body, maxAge } = await cards.get(`${kind}/${id ?? ""}`, async () => {
+    const made = await drawCard(kind, await load());
+    return { value: made, ttlMs: made.maxAge * 1000 };
+  });
+
+  res.setHeader("Content-Type", "image/png");
+  res.setHeader("Cache-Control", `public, max-age=${maxAge}`);
+  res.status(200).send(body);
+}
+
+// Drawn cards, kept here for as long as Cache-Control lets others keep them.
+// A link shared widely brings a crawler from each place it is shared, and
+// those crawlers don't share a cache, so without this the server drew the same
+// card over a thousand times in a few hours and ran out of memory (#1028).
+// Cards are at most a few hundred kilobytes, so 50 of them fit easily.
+const cards = expiringCache<{ body: Buffer; maxAge: number }>({
+  maxEntries: 50,
+});
+
+async function drawCard(
+  kind: string,
+  preview: SharePreview | null,
+): Promise<{ body: Buffer; maxAge: number }> {
   // The site's and feeds' cards rarely change, so they are kept for a day.
   // Report and bout cards follow their pages, which regenerate after a minute
   // and change when a moderator hides a report or edits a bout, so they are
@@ -99,12 +123,7 @@ export default async function handler(
     body = await renderCard(card, undefined);
   }
 
-  res.setHeader("Content-Type", "image/png");
-  res.setHeader(
-    "Cache-Control",
-    stable ? "public, max-age=86400" : "public, max-age=300",
-  );
-  res.status(200).send(body);
+  return { body, maxAge: stable ? 86400 : 300 };
 }
 
 async function renderCard(

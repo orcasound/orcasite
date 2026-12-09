@@ -1,0 +1,80 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { expiringCache } from "./expiringCache";
+
+function setup(maxEntries = 10) {
+  let time = 0;
+  const cache = expiringCache<string>({ maxEntries, now: () => time });
+  return {
+    cache,
+    advance: (ms: number) => {
+      time += ms;
+    },
+  };
+}
+
+describe("expiringCache", () => {
+  it("makes a value once while it is fresh", async () => {
+    const { cache, advance } = setup();
+    const make = vi.fn(async () => ({ value: "a", ttlMs: 1000 }));
+
+    expect(await cache.get("k", make)).toBe("a");
+    advance(999);
+    expect(await cache.get("k", make)).toBe("a");
+    expect(make).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes the value again once it expires", async () => {
+    const { cache, advance } = setup();
+    const make = vi.fn(async () => ({ value: "a", ttlMs: 1000 }));
+
+    await cache.get("k", make);
+    advance(1000);
+    await cache.get("k", make);
+    expect(make).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares one computation among callers that arrive while it runs", async () => {
+    const { cache } = setup();
+    let finish!: (made: { value: string; ttlMs: number }) => void;
+    const make = vi.fn(
+      () => new Promise<{ value: string; ttlMs: number }>((r) => (finish = r)),
+    );
+
+    const first = cache.get("k", make);
+    const second = cache.get("k", make);
+    finish({ value: "a", ttlMs: 1000 });
+
+    expect(await first).toBe("a");
+    expect(await second).toBe("a");
+    expect(make).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets a computation that fails", async () => {
+    const { cache } = setup();
+
+    await expect(
+      cache.get("k", async () => {
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+    expect(cache.size).toBe(0);
+    expect(
+      await cache.get("k", async () => ({ value: "b", ttlMs: 1000 })),
+    ).toBe("b");
+  });
+
+  it("drops the oldest entry when full", async () => {
+    const { cache } = setup(2);
+    const make = (value: string) => vi.fn(async () => ({ value, ttlMs: 1000 }));
+
+    await cache.get("a", make("a"));
+    await cache.get("b", make("b"));
+    await cache.get("c", make("c"));
+    expect(cache.size).toBe(2);
+
+    const again = make("a2");
+    expect(await cache.get("a", again)).toBe("a2");
+    expect(again).toHaveBeenCalledTimes(1);
+  });
+});

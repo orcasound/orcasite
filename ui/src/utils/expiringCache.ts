@@ -1,0 +1,57 @@
+// Keeps a few values for a limited time, by key.
+//
+// `get` stores the promise rather than its result, so callers that ask for
+// the same key while the value is still being made wait for that one
+// computation instead of starting their own. A computation that fails is
+// forgotten, so the next caller tries again.
+//
+// When the cache is full, the entry stored longest ago is dropped.
+
+type Entry<T> = {
+  value: Promise<{ value: T; ttlMs: number }>;
+  expires: number;
+};
+
+export function expiringCache<T>({
+  maxEntries,
+  now = Date.now,
+}: {
+  maxEntries: number;
+  now?: () => number;
+}) {
+  const entries = new Map<string, Entry<T>>();
+
+  return {
+    // `make` returns the value and how long to keep it. Until it settles, the
+    // entry has no expiry, so a slow computation is never started twice.
+    get(key: string, make: () => Promise<{ value: T; ttlMs: number }>) {
+      const found = entries.get(key);
+      if (found && found.expires > now()) {
+        return found.value.then((made) => made.value);
+      }
+      entries.delete(key);
+
+      const value = make();
+      const entry: Entry<T> = { value, expires: Infinity };
+      entries.set(key, entry);
+      while (entries.size > maxEntries) {
+        entries.delete(entries.keys().next().value!);
+      }
+
+      return value.then(
+        (made) => {
+          entry.expires = now() + made.ttlMs;
+          return made.value;
+        },
+        (error) => {
+          if (entries.get(key) === entry) entries.delete(key);
+          throw error;
+        },
+      );
+    },
+
+    get size() {
+      return entries.size;
+    },
+  };
+}
