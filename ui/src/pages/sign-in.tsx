@@ -48,6 +48,17 @@ const SignInPage: NextPageWithLayout = () => {
   });
 
   const requestLink = useRequestSignInLinkMutation();
+  // The server answers null, alongside a rate_limited error, when it refuses
+  // a request. Our GraphQL client doesn't throw when the answer has data, so
+  // only a true answer counts as sent.
+  const refused =
+    requestLink.isSuccess && requestLink.data?.requestSignInLink !== true;
+  const linkSent = requestLink.isSuccess && !refused;
+  const linkError = requestLink.error
+    ? signInLinkError(requestLink.error)
+    : refused
+      ? signInLinkError(new Error("rate_limited"))
+      : undefined;
 
   return (
     <div>
@@ -60,11 +71,9 @@ const SignInPage: NextPageWithLayout = () => {
         <Divider sx={{ my: 3 }}>or</Divider>
         <SignInLinkForm
           onSubmit={requestLink.mutate}
-          sent={requestLink.isSuccess}
+          sent={linkSent}
           submitting={requestLink.isPending}
-          error={
-            requestLink.error ? signInLinkError(requestLink.error) : undefined
-          }
+          error={linkError}
         />
       </main>
     </div>
