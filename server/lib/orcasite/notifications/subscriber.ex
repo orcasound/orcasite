@@ -1,7 +1,7 @@
 defmodule Orcasite.Notifications.Subscriber do
   use Ash.Resource,
     domain: Orcasite.Notifications,
-    extensions: [AshAdmin.Resource, AshAuthentication, AshJsonApi.Resource],
+    extensions: [AshAdmin.Resource, AshJsonApi.Resource],
     data_layer: AshPostgres.DataLayer
 
   alias Orcasite.Notifications.{Subscription}
@@ -22,7 +22,8 @@ defmodule Orcasite.Notifications.Subscriber do
   end
 
   identities do
-    # Needed by magic_token. Primary key doesn't show up as an identity otherwise
+    # Added for a magic link strategy that has since been removed. Kept because
+    # dropping it would drop its unique index and need a migration.
     identity :id, [:id]
   end
 
@@ -41,42 +42,12 @@ defmodule Orcasite.Notifications.Subscriber do
     update_timestamp :updated_at
   end
 
-  relationships do
-    has_many :subscriptions, Subscription
-  end
-
   code_interface do
     define :by_email, args: [:email]
   end
 
-  authentication do
-    domain Orcasite.Notifications
-    session_identifier :jti
-
-    strategies do
-      magic_link :manage_subscriptions do
-        identity_field :id
-        require_interaction? true
-
-        single_use_token? false
-        # 4 weeks (in minutes)
-        token_lifetime 40_320
-
-        sender fn _subscriber, _token, _opts ->
-          :ok
-        end
-      end
-    end
-
-    tokens do
-      enabled? true
-      token_resource Orcasite.Notifications.Token
-      require_token_presence_for_authentication? false
-
-      signing_secret fn _, _ ->
-        {:ok, Application.get_env(:orcasite, OrcasiteWeb.Endpoint)[:secret_key_base]}
-      end
-    end
+  relationships do
+    has_many :subscriptions, Subscription
   end
 
   validations do
