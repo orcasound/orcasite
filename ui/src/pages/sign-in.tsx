@@ -71,6 +71,7 @@ const SignInPage: NextPageWithLayout = () => {
         <Divider sx={{ my: 3 }}>or</Divider>
         <SignInLinkForm
           onSubmit={requestLink.mutate}
+          onEdit={requestLink.reset}
           sent={linkSent}
           submitting={requestLink.isPending}
           error={linkError}
