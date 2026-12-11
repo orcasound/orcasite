@@ -80,7 +80,6 @@ config :phoenix_live_view,
 # Disable swoosh api client as it is only required for production adapters.
 config :swoosh, :api_client, false
 
-config :orcasite, OrcasiteWeb.BasicAuth, username: "admin", password: "password"
 config :ash, :policies, show_policy_breakdowns?: true, log_policy_breakdowns: :debug
 config :ash_graphql, :policies, show_policy_breakdowns?: true
 config :ash, :pub_sub, debug?: true

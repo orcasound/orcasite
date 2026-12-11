@@ -36,7 +36,6 @@ config :orcasite,
 # Initialize plugs at runtime for faster test compilation
 config :phoenix, :plug_init_mode, :runtime
 
-config :orcasite, OrcasiteWeb.BasicAuth, username: "admin", password: "password"
 config :ash_graphql, :policies, show_policy_breakdowns?: true
 config :ash, :pub_sub, debug?: true
 config :orcasite, Orcasite.Radio, graphql: [show_raised_errors?: true]

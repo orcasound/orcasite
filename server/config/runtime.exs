@@ -106,12 +106,6 @@ if config_env() == :prod do
     access_key: System.get_env("AWS_ACCESS_KEY_ID"),
     secret: System.get_env("AWS_SECRET_ACCESS_KEY")
 
-  config :orcasite, OrcasiteWeb.Guardian, secret_key: System.get_env("GUARDIAN_SECRET_KEY")
-
-  config :orcasite, OrcasiteWeb.BasicAuth,
-    username: System.get_env("ADMIN_USER"),
-    password: System.get_env("ADMIN_PASSWORD")
-
   config :swoosh, :api_client, Swoosh.ApiClient.Finch
 
   config :orcasite,
