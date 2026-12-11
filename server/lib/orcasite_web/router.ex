@@ -104,8 +104,17 @@ defmodule OrcasiteWeb.Router do
     )
   end
 
+  # The mailbox shows every email the server has sent, sign-in links included,
+  # to anyone who opens it. Routes are compiled into the one build that runs
+  # everywhere, so it is guarded at request time: it is served only where mail
+  # is kept on the server instead of being sent (Swoosh's Local adapter), which
+  # is never the case in production.
+  pipeline :mailbox do
+    plug :require_local_mailer
+  end
+
   scope "/dev" do
-    pipe_through(:browser)
+    pipe_through [:browser, :mailbox]
 
     forward("/mailbox", Plug.Swoosh.MailboxPreview)
   end
@@ -176,6 +185,13 @@ defmodule OrcasiteWeb.Router do
 
   def log_reverse_proxy_error(error) do
     Logger.warning("ReverseProxyPlug network error: #{inspect(error)}")
+  end
+
+  defp require_local_mailer(conn, _opts) do
+    case Application.get_env(:orcasite, Orcasite.Mailer)[:adapter] do
+      Swoosh.Adapters.Local -> conn
+      _ -> conn |> send_resp(404, "Not Found") |> halt()
+    end
   end
 
   defp check_admin_path(conn, _opts) do

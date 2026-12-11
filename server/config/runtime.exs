@@ -106,6 +106,19 @@ if config_env() == :prod do
     access_key: System.get_env("AWS_ACCESS_KEY_ID"),
     secret: System.get_env("AWS_SECRET_ACCESS_KEY")
 
+  # Review apps keep their mail on the server, where /dev/mailbox shows it,
+  # instead of sending it. Their only account is the seeded admin, whose
+  # password is in seeds.exs, so if they sent mail anyone could use one to
+  # send email from Orcasound's address. Both checks must pass, so a single
+  # stray setting can't switch production's mail off.
+  review_app? =
+    System.get_env("IS_REVIEW_APP", "") != "" and
+      Regex.match?(~r/\Aorcasite-pr-\d+\z/, System.get_env("HEROKU_APP_NAME", ""))
+
+  if review_app? do
+    config :orcasite, Orcasite.Mailer, adapter: Swoosh.Adapters.Local
+  end
+
   config :swoosh, :api_client, Swoosh.ApiClient.Finch
 
   config :orcasite,
