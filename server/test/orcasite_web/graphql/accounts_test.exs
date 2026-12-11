@@ -88,4 +88,16 @@ defmodule OrcasiteWeb.GraphqlTest.AccountsTest do
 
     assert %{"data" => %{"currentUser" => nil}} = json_response(conn, 200)
   end
+
+  test "a copy of the session cookie stops working after sign-out", %{conn: conn} do
+    signed_in =
+      register_user(conn, @user_params)
+      |> sign_in_user(@user_params)
+
+    signed_in |> post("/graphql", %{"query" => sign_out_mutation()}) |> json_response(200)
+
+    # `signed_in` still carries the cookie from before sign-out.
+    conn = post(signed_in, "/graphql", %{"query" => current_user_query()})
+    assert %{"data" => %{"currentUser" => nil}} = json_response(conn, 200)
+  end
 end
