@@ -3,6 +3,9 @@ import { FormEvent, useState } from "react";
 
 type SignInLinkFormProps = {
   onSubmit: (args: { email: string }) => void;
+  // Called when the address is edited, so a message about the address
+  // submitted before can be cleared.
+  onEdit?: () => void;
   // Set once the request has been made. The reply is the same whether or not
   // the address has an account, so the message is too.
   sent?: boolean;
@@ -12,6 +15,7 @@ type SignInLinkFormProps = {
 
 export default function SignInLinkForm({
   onSubmit,
+  onEdit,
   sent,
   submitting,
   error,
@@ -33,7 +37,10 @@ export default function SignInLinkForm({
         required
         fullWidth
         value={email}
-        onChange={(event) => setEmail(event.target.value)}
+        onChange={(event) => {
+          setEmail(event.target.value);
+          onEdit?.();
+        }}
       />
       {error && (
         <Alert severity="error" sx={{ marginTop: 2, marginBottom: 2 }}>

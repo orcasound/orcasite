@@ -1,5 +1,6 @@
 import { stubGraphql } from "@test/graphql";
 import { renderWithProviders, screen } from "@test/utils";
+import userEvent from "@testing-library/user-event";
 
 import SignInPage from "@/pages/sign-in";
 
@@ -36,5 +37,17 @@ describe("asking for a sign-in link", () => {
       /too many sign-in links/i,
     );
     expect(screen.queryByText(/we've emailed it a link/i)).toBeNull();
+  });
+
+  it("clears the message when the address is edited", async () => {
+    await askForLink(true);
+    await screen.findByRole("alert");
+
+    await userEvent.type(
+      screen.getByLabelText(/email for a sign-in link/i),
+      "x",
+    );
+
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
