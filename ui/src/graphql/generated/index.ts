@@ -385,6 +385,12 @@ export type RequestPasswordResetMutation = {
   requestPasswordReset: boolean | null;
 };
 
+export type RequestSignInLinkMutationVariables = Exact<{
+  email: string;
+}>;
+
+export type RequestSignInLinkMutation = { requestSignInLink: boolean | null };
+
 export type ResetPasswordMutationVariables = Exact<{
   password: string;
   passwordConfirmation: string;
@@ -519,6 +525,25 @@ export type SetDetectionVisibleMutation = {
       vars: { [key: string]: any } | null;
     }>;
   };
+};
+
+export type SignInWithLinkMutationVariables = Exact<{
+  token: string;
+}>;
+
+export type SignInWithLinkMutation = {
+  signInWithLink: {
+    user: {
+      id: string;
+      email: string | null;
+      admin: boolean | null;
+      moderator: boolean | null;
+    } | null;
+    errors: Array<{
+      code: string | null;
+      message: string | null;
+    } | null> | null;
+  } | null;
 };
 
 export type SignInWithPasswordMutationVariables = Exact<{
@@ -1872,6 +1897,51 @@ useRequestPasswordResetMutation.fetcher = (
     options,
   );
 
+export const RequestSignInLinkDocument = new TypedDocumentString(`
+    mutation requestSignInLink($email: String!) {
+  requestSignInLink(input: {email: $email})
+}
+    `);
+
+export const useRequestSignInLinkMutation = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: UseMutationOptions<
+    RequestSignInLinkMutation,
+    TError,
+    RequestSignInLinkMutationVariables,
+    TContext
+  >,
+) => {
+  return useMutation<
+    RequestSignInLinkMutation,
+    TError,
+    RequestSignInLinkMutationVariables,
+    TContext
+  >({
+    mutationKey: ["requestSignInLink"],
+    mutationFn: (variables?: RequestSignInLinkMutationVariables) =>
+      fetcher<RequestSignInLinkMutation, RequestSignInLinkMutationVariables>(
+        RequestSignInLinkDocument,
+        variables,
+      )(),
+    ...options,
+  });
+};
+
+useRequestSignInLinkMutation.getKey = () => ["requestSignInLink"];
+
+useRequestSignInLinkMutation.fetcher = (
+  variables: RequestSignInLinkMutationVariables,
+  options?: RequestInit["headers"],
+) =>
+  fetcher<RequestSignInLinkMutation, RequestSignInLinkMutationVariables>(
+    RequestSignInLinkDocument,
+    variables,
+    options,
+  );
+
 export const ResetPasswordDocument = new TypedDocumentString(`
     mutation resetPassword($password: String!, $passwordConfirmation: String!, $resetToken: String!) {
   resetPassword(
@@ -2234,6 +2304,59 @@ useSetDetectionVisibleMutation.fetcher = (
 ) =>
   fetcher<SetDetectionVisibleMutation, SetDetectionVisibleMutationVariables>(
     SetDetectionVisibleDocument,
+    variables,
+    options,
+  );
+
+export const SignInWithLinkDocument = new TypedDocumentString(`
+    mutation signInWithLink($token: String!) {
+  signInWithLink(input: {token: $token}) {
+    user {
+      id
+      email
+      admin
+      moderator
+    }
+    errors {
+      code
+      message
+    }
+  }
+}
+    `);
+
+export const useSignInWithLinkMutation = <TError = unknown, TContext = unknown>(
+  options?: UseMutationOptions<
+    SignInWithLinkMutation,
+    TError,
+    SignInWithLinkMutationVariables,
+    TContext
+  >,
+) => {
+  return useMutation<
+    SignInWithLinkMutation,
+    TError,
+    SignInWithLinkMutationVariables,
+    TContext
+  >({
+    mutationKey: ["signInWithLink"],
+    mutationFn: (variables?: SignInWithLinkMutationVariables) =>
+      fetcher<SignInWithLinkMutation, SignInWithLinkMutationVariables>(
+        SignInWithLinkDocument,
+        variables,
+      )(),
+    ...options,
+  });
+};
+
+useSignInWithLinkMutation.getKey = () => ["signInWithLink"];
+
+useSignInWithLinkMutation.fetcher = (
+  variables: SignInWithLinkMutationVariables,
+  options?: RequestInit["headers"],
+) =>
+  fetcher<SignInWithLinkMutation, SignInWithLinkMutationVariables>(
+    SignInWithLinkDocument,
     variables,
     options,
   );

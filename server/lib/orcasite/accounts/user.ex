@@ -62,6 +62,21 @@ defmodule Orcasite.Accounts.User do
         end
       end
 
+      # A link emailed to the account's address, which signs in without a
+      # password. Only existing accounts can use it: it never creates one.
+      magic_link :magic_link do
+        identity_field :email
+        registration_enabled? false
+        single_use_token? true
+        token_lifetime {15, :minutes}
+        # The emailed link opens a page with a button, rather than signing in
+        # as soon as it loads, so a mail scanner that follows links doesn't use
+        # up the token. This also makes the routes AshAuthentication.Phoenix
+        # adds for the strategy (under /admin/user/magic_link) take a POST.
+        require_interaction? true
+        sender Orcasite.Accounts.SignInLinkSender
+      end
+
       api_key :api_key do
         api_key_relationship :valid_api_keys
         api_key_hash_attribute :api_key_hash

@@ -65,7 +65,21 @@ if config_env() == :prod do
       You can generate one by calling: mix phx.gen.secret
       """
 
-  host = System.get_env("HOST_URL") || "live.orcasound.net"
+  # A review app is one of the apps Heroku makes for each pull request. Both
+  # checks must pass, so a single stray setting can't make production act
+  # like one.
+  review_app? =
+    System.get_env("IS_REVIEW_APP", "") != "" and
+      Regex.match?(~r/\Aorcasite-pr-\d+\z/, System.get_env("HEROKU_APP_NAME", ""))
+
+  # A review app's host comes from its name. load_env.sh sets HOST_URL to the
+  # same thing for the web dyno, but not for `heroku run`, where links printed
+  # by Orcasite.Release would otherwise point at production.
+  host =
+    if review_app?,
+      do: System.fetch_env!("HEROKU_APP_NAME") <> ".herokuapp.com",
+      else: System.get_env("HOST_URL") || "live.orcasound.net"
+
   port = String.to_integer(System.get_env("PORT") || "4000")
 
   if System.get_env("FEED_STREAM_QUEUE_URL", "") != "" do
@@ -109,12 +123,7 @@ if config_env() == :prod do
   # Review apps keep their mail on the server, where /dev/mailbox shows it,
   # instead of sending it. Their only account is the seeded admin, whose
   # password is in seeds.exs, so if they sent mail anyone could use one to
-  # send email from Orcasound's address. Both checks must pass, so a single
-  # stray setting can't switch production's mail off.
-  review_app? =
-    System.get_env("IS_REVIEW_APP", "") != "" and
-      Regex.match?(~r/\Aorcasite-pr-\d+\z/, System.get_env("HEROKU_APP_NAME", ""))
-
+  # send email from Orcasound's address.
   if review_app? do
     config :orcasite, Orcasite.Mailer, adapter: Swoosh.Adapters.Local
   end

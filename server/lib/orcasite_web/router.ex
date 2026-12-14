@@ -18,7 +18,10 @@ defmodule OrcasiteWeb.Router do
 
     plug Plug.MethodOverride
     plug Plug.Head
-    plug RemoteIp
+    # Heroku's router appends the client's address to X-Forwarded-For. Read
+    # only that header: RemoteIp's defaults also trust X-Real-Ip and others,
+    # which a client can set to anything, and rate limits rely on this.
+    plug RemoteIp, headers: ~w[x-forwarded-for]
   end
 
   pipeline :browser do
@@ -130,6 +133,11 @@ defmodule OrcasiteWeb.Router do
                   OrcasiteWeb.AuthOverrides,
                   AshAuthentication.Phoenix.Overrides.Default
                 ]
+
+    # auth_routes_for adds routes for every strategy, including sign-in links
+    # at /admin/user/magic_link. Links are requested and used only through
+    # GraphQL, which applies the rate limits, so these routes are closed.
+    forward "/admin/user/magic_link", OrcasiteWeb.NotFound
 
     auth_routes_for Orcasite.Accounts.User, to: OrcasiteWeb.AuthController, path: "/admin"
 
