@@ -10,7 +10,7 @@
 // (ADR-0019), which normalizeName.test.ts checks normalizeName() against.
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -26,6 +26,7 @@ const url = `https://github.com/salish-sea/animals/releases/download/${edition}/
 const response = await fetch(url);
 if (!response.ok) throw new Error(`${url}: ${response.status}`);
 const dir = mkdtempSync(path.join(tmpdir(), "register-"));
+process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 const tarball = path.join(dir, "register.tar.gz");
 writeFileSync(tarball, Buffer.from(await response.arrayBuffer()));
 execFileSync("tar", ["-xzf", tarball, "-C", dir]);
