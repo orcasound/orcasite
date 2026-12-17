@@ -138,6 +138,29 @@ defmodule Orcasite.Notifications.NoveltyTest do
     assert {:ok, {:skipped, :too_old}} = check(detection(feed, :machine, minutes(now, -61)), now)
   end
 
+  test "a detection more than a few minutes in the future is not announced", %{
+    feed: feed,
+    now: now
+  } do
+    # A listener's client computes the timestamp, so it could claim any time.
+    assert {:ok, {:skipped, :in_future}} = check(detection(feed, :human, minutes(now, 120)), now)
+    # A clock a little ahead is fine.
+    assert {:ok, {:announced, _}} = check(detection(feed, :machine, minutes(now, 2)), now)
+  end
+
+  test "a detection that arrived too late to announce doesn't hold back the next", %{
+    feed: feed,
+    now: now
+  } do
+    late = detection(feed, :machine, minutes(now, -61))
+    next = detection(feed, :machine, minutes(now, -5))
+    after_that = detection(feed, :machine, minutes(now, -3))
+
+    assert {:ok, {:skipped, :too_old}} = check(late, now)
+    assert {:ok, {:announced, _}} = check(next, now)
+    assert {:ok, {:skipped, :earlier_detection}} = check(after_that, now)
+  end
+
   test "checking a detection twice announces it once", %{feed: feed, now: now} do
     d = detection(feed, :machine, minutes(now, -1))
 

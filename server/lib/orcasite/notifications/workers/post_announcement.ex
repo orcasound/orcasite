@@ -4,7 +4,9 @@ defmodule Orcasite.Notifications.Workers.PostAnnouncement do
   accepted it. A job that dies between those two steps posts the message again when
   it is retried; that should be rare.
   """
-  use Oban.Worker, queue: :zulip, max_attempts: 5
+  # Oban waits longer after each failure; 8 attempts cover about two and a half
+  # hours, so a short Zulip outage delays an alert rather than losing it.
+  use Oban.Worker, queue: :zulip, max_attempts: 8
 
   require Logger
 
@@ -12,10 +14,10 @@ defmodule Orcasite.Notifications.Workers.PostAnnouncement do
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"announcement_id" => id}}) do
-    case Ash.get(Announcement, id, authorize?: false) do
-      {:ok, %Announcement{posted_at: nil} = announcement} -> post(announcement)
-      {:ok, _already_posted} -> :ok
-      {:error, _} -> {:cancel, :announcement_not_found}
+    case Ash.get!(Announcement, id, authorize?: false, not_found_error?: false) do
+      %Announcement{posted_at: nil} = announcement -> post(announcement)
+      %Announcement{} -> :ok
+      nil -> {:cancel, :announcement_not_found}
     end
   end
 

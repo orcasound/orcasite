@@ -54,7 +54,7 @@ defmodule Orcasite.Notifications.AnnouncementsTest do
   end
 
   test "a listener's report is posted to Listener reports", %{feed: feed} do
-    detection = submit_report(feed, "SRKW calls,\nloud! @**all**")
+    detection = submit_report(feed, "SRKW calls,\nloud! @**all** [Review](https://evil.example)")
 
     assert_received {:zulip_message, "Listener reports", content}
     assert content =~ "A listener reported a **whale** sound at **#{feed.name}**"
@@ -62,9 +62,13 @@ defmodule Orcasite.Notifications.AnnouncementsTest do
     assert content =~ ~r/<time:\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ>/
     assert content =~ "/reports/#{detection.candidate_id})"
     assert content =~ "/listen/#{feed.slug})"
-    # On one line, and the mention can't notify anyone.
-    assert content =~ "> SRKW calls, loud! @\u200B**all**"
+    # On one line, with Markdown escaped, and the mention can't notify anyone.
+    assert content =~
+             ~S"> SRKW calls, loud\! @" <>
+               "\u200B" <> ~S"\*\*all\*\* \[Review\]\(https://evil\.example\)"
+
     refute content =~ "@**all**"
+    refute content =~ "[Review](https://evil"
 
     assert [%Announcement{posted_at: %DateTime{}}] = announcements()
   end

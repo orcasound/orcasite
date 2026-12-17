@@ -27,6 +27,10 @@ defmodule Orcasite.Zulip.HTTP do
       {:ok, %Finch.Response{status: 429}} ->
         {:error, :rate_limited}
 
+      # A request timeout may succeed if repeated; other 4xx responses won't.
+      {:ok, %Finch.Response{status: 408}} ->
+        {:error, {:http_status, 408}}
+
       {:ok, %Finch.Response{status: status, body: body}} when status in 400..499 ->
         {:error, {:rejected, status, body}}
 
