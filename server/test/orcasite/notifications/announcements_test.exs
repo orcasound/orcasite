@@ -41,7 +41,7 @@ defmodule Orcasite.Notifications.AnnouncementsTest do
   end
 
   defp create_bout(feed, attrs) do
-    moderator = Orcasite.Generators.Accounts.create_user!(moderator: true)
+    moderator = Orcasite.Generators.Accounts.create_user!(moderator: true, username: "orca_mod.1")
 
     Bout
     |> Ash.Changeset.for_create(
@@ -73,6 +73,20 @@ defmodule Orcasite.Notifications.AnnouncementsTest do
     assert [%Announcement{posted_at: %DateTime{}}] = announcements()
   end
 
+  test "a report submitted without notifications is not posted", %{feed: feed} do
+    Detection.submit_detection!(%{
+      category: :whale,
+      feed_id: feed.id,
+      playlist_timestamp: DateTime.to_unix(DateTime.utc_now()) - 60,
+      player_offset: 30,
+      listener_count: 1,
+      send_notifications: false
+    })
+
+    refute_received {:zulip_message, _, _}
+    assert [] = announcements()
+  end
+
   test "a second report within the hour is not posted", %{feed: feed} do
     submit_report(feed, "first")
     assert_received {:zulip_message, "Listener reports", _}
@@ -98,7 +112,9 @@ defmodule Orcasite.Notifications.AnnouncementsTest do
     {bout, moderator} = create_bout(feed, %{name: "Js passing"})
 
     assert_received {:zulip_message, "Bouts", content}
-    assert content =~ "#{moderator.username} opened the bout “Js passing” at **#{feed.name}**"
+    # Names are escaped like any other text people typed; Zulip shows \_ as _.
+    assert moderator.username == "orca_mod.1"
+    assert content =~ ~S"orca\_mod\.1 opened the bout “Js passing” at **" <> feed.name <> "**"
     assert content =~ "biophony"
     assert content =~ "still open"
     assert content =~ "/bouts/#{bout.id})"
@@ -186,6 +202,13 @@ defmodule Orcasite.Notifications.AnnouncementsTest do
       end)
 
       assert reload(announcement).posted_at == nil
+    end
+
+    test "keeps retrying for about two hours" do
+      total =
+        Enum.sum_by(1..7, &PostAnnouncement.backoff(%Oban.Job{attempt: &1, max_attempts: 8}))
+
+      assert_in_delta total / 3600, 2.3, 0.1
     end
 
     test "retries when Zulip is rate limiting or unreachable", %{announcement: announcement} do

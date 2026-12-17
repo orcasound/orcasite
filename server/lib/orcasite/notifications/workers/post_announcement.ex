@@ -4,13 +4,17 @@ defmodule Orcasite.Notifications.Workers.PostAnnouncement do
   accepted it. A job that dies between those two steps posts the message again when
   it is retried; that should be rare.
   """
-  # Oban waits longer after each failure; 8 attempts cover about two and a half
-  # hours, so a short Zulip outage delays an alert rather than losing it.
+  # With the backoff below, 8 attempts span about two hours and twenty minutes, so a
+  # short Zulip outage delays an alert rather than losing it.
   use Oban.Worker, queue: :zulip, max_attempts: 8
 
   require Logger
 
   alias Orcasite.Notifications.{Announcement, AnnouncementMessage}
+
+  # Waits 1, 4, 9, 16 … minutes between attempts, at most an hour.
+  @impl Oban.Worker
+  def backoff(%Oban.Job{attempt: attempt}), do: min(60 * attempt * attempt, 3600)
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"announcement_id" => id}}) do

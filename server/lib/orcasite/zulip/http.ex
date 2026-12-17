@@ -21,7 +21,7 @@ defmodule Orcasite.Zulip.HTTP do
     |> Finch.build(String.trim_trailing(settings.site, "/") <> "/api/v1/messages", headers, body)
     |> Finch.request(Orcasite.Finch, receive_timeout: :timer.seconds(15))
     |> case do
-      {:ok, %Finch.Response{status: 200}} ->
+      {:ok, %Finch.Response{status: status}} when status in 200..299 ->
         :ok
 
       {:ok, %Finch.Response{status: 429}} ->
