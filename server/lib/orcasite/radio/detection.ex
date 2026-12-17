@@ -392,6 +392,7 @@ defmodule Orcasite.Radio.Detection do
       end
 
       change __MODULE__.Changes.GenerateSpectrograms
+      change __MODULE__.Changes.CheckNovelty
     end
 
     create :submit_machine_detection do
@@ -435,6 +436,7 @@ defmodule Orcasite.Radio.Detection do
       change __MODULE__.Changes.UpdateCandidate
       change __MODULE__.Changes.GenerateSpectrograms
       change run_oban_trigger(:send_notification)
+      change __MODULE__.Changes.CheckNovelty
     end
 
     update :send_notification do

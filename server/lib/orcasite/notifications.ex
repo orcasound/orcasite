@@ -8,6 +8,7 @@ defmodule Orcasite.Notifications do
     resource Orcasite.Notifications.NotificationInstance
     resource Orcasite.Notifications.Token
     resource Orcasite.Notifications.Job
+    resource Orcasite.Notifications.Announcement
   end
 
   admin do

@@ -209,6 +209,12 @@ On an app that sends real mail, such as dev or staging, anyone with Heroku acces
 heroku run -a <app_name> -- _build/prod/rel/orcasite/bin/orcasite eval 'Orcasite.Release.sign_in_link("moderator@example.com")'
 ```
 
+## Alerts for moderators on Zulip
+
+Orcasite posts to a private moderators' channel on Orcasound's Zulip when something new happens on a hydrophone, so that moderators know there is something to look at, and when a moderator opens a bout, so that the others know someone has picked it up. OrcaHello's detections, listeners' reports and new bouts each have their own topic. What counts as new is decided in one place, [`Orcasite.Notifications.Novelty`](server/lib/orcasite/notifications/novelty.ex), so that other kinds of alert can reuse it: in short, the first detection from OrcaHello, or the first report from a listener, on a hydrophone after a quiet hour, unless a bout already covers it. Each decision is kept in the `announcements` table, which also records when Zulip accepted the message.
+
+A bot posts the messages. Its settings are the `ZULIP_SITE`, `ZULIP_BOT_EMAIL`, `ZULIP_API_KEY` and `ZULIP_CHANNEL` config vars, set only on production; an app without them posts nothing and logs what it would have posted.
+
 ## Emails
 
 Orcasite uses MJML for email templating. There are a few online MJML renderers, including: [mjml.io](https://mjml.io/try-it-live) and [grapes.js](https://grapesjs.com/demo-mjml.html)

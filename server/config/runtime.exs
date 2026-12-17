@@ -37,6 +37,18 @@ config :orcasite,
   # Hourly, deletes seeded records (other than feeds) older than 7 days; needs both of the above
   auto_delete_seeded_records: System.get_env("AUTO_DELETE_SEEDED_RECORDS", seed_default) == "true"
 
+# Where announcements for moderators are posted (Orcasite.Zulip). Set only on
+# production; an app without all four posts nothing and logs what it would have
+# posted. The tests use their own settings from test.exs.
+if config_env() != :test do
+  config :orcasite, Orcasite.Zulip,
+    # For example https://orcasound.zulipchat.com
+    site: System.get_env("ZULIP_SITE"),
+    bot_email: System.get_env("ZULIP_BOT_EMAIL"),
+    api_key: System.get_env("ZULIP_API_KEY"),
+    channel: System.get_env("ZULIP_CHANNEL")
+end
+
 if config_env() == :prod do
   database_url =
     System.get_env("DATABASE_URL") ||

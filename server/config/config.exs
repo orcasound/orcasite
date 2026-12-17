@@ -103,7 +103,20 @@ config :orcasite, Oban,
     Oban.Plugins.Cron,
     {Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60}
   ],
-  queues: [default: 10, seed: 2, email: 10, feeds: 10, audio_images: 20]
+  queues: [
+    default: 10,
+    seed: 2,
+    email: 10,
+    feeds: 10,
+    audio_images: 20,
+    announcements: 5,
+    # One at a time, to stay well inside Zulip's rate limit.
+    zulip: 1
+  ]
+
+# Posting announcements to moderators on Zulip. The site, bot and channel come from
+# ZULIP_* variables in runtime.exs; without them, nothing is posted.
+config :orcasite, Orcasite.Zulip, client: Orcasite.Zulip.HTTP
 
 config :spark, :formatter,
   remove_parens?: true,
