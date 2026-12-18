@@ -73,18 +73,23 @@ defmodule Orcasite.Notifications.AnnouncementsTest do
     assert [%Announcement{posted_at: %DateTime{}}] = announcements()
   end
 
-  test "a report submitted without notifications is not posted", %{feed: feed} do
-    Detection.submit_detection!(%{
-      category: :whale,
-      feed_id: feed.id,
-      playlist_timestamp: DateTime.to_unix(DateTime.utc_now()) - 60,
-      player_offset: 30,
-      listener_count: 1,
-      send_notifications: false
-    })
+  for send_notifications <- [false, nil] do
+    test "a report submitted with send_notifications #{inspect(send_notifications)} is saved but not posted",
+         %{feed: feed} do
+      detection =
+        Detection.submit_detection!(%{
+          category: :whale,
+          feed_id: feed.id,
+          playlist_timestamp: DateTime.to_unix(DateTime.utc_now()) - 60,
+          player_offset: 30,
+          listener_count: 1,
+          send_notifications: unquote(send_notifications)
+        })
 
-    refute_received {:zulip_message, _, _}
-    assert [] = announcements()
+      assert detection.id
+      refute_received {:zulip_message, _, _}
+      assert [] = announcements()
+    end
   end
 
   test "a second report within the hour is not posted", %{feed: feed} do
@@ -190,6 +195,22 @@ defmodule Orcasite.Notifications.AnnouncementsTest do
 
       assert :ok = perform(announcement)
 
+      refute_received {:zulip_message, _, _}
+      assert reload(announcement).posted_at == nil
+    end
+
+    test "won't send the bot's key to a site that isn't https", %{announcement: announcement} do
+      settings = Application.get_env(:orcasite, Orcasite.Zulip)
+
+      Application.put_env(
+        :orcasite,
+        Orcasite.Zulip,
+        Keyword.put(settings, :site, "http://zulip.example.com")
+      )
+
+      on_exit(fn -> Application.put_env(:orcasite, Orcasite.Zulip, settings) end)
+
+      assert :ok = perform(announcement)
       refute_received {:zulip_message, _, _}
       assert reload(announcement).posted_at == nil
     end

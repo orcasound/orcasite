@@ -8,11 +8,14 @@ defmodule Orcasite.Notifications.AnnouncementMessage do
   alias Orcasite.Notifications.Announcement
 
   @doc "Returns `{topic, content}`."
-  def build(%Announcement{kind: :novel_detection, detection_id: detection_id}) do
+  def build(%Announcement{kind: :novel_detection, detection_id: detection_id} = announcement) do
     detection =
       Orcasite.Radio.Detection
       |> Ash.get!(detection_id, authorize?: false)
       |> Ash.load!([:feed], authorize?: false)
+      # The time the decision was made on. OrcaHello can change a detection's
+      # timestamp when it sends the detection again.
+      |> Map.put(:timestamp, announcement.occurred_at)
 
     {detection_topic(detection.source), detection_content(detection)}
   end

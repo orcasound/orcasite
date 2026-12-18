@@ -12,7 +12,7 @@ defmodule Orcasite.Radio.Detection.Changes.CheckNovelty do
     # Only submit_detection has the argument. Like its email notification, a report
     # is checked only when the argument is true; a nil passed explicitly means no.
     if changeset.action.name == :submit_detection and
-         not Ash.Changeset.get_argument(changeset, :send_notifications) do
+         Ash.Changeset.get_argument(changeset, :send_notifications) != true do
       changeset
     else
       Ash.Changeset.after_action(changeset, fn _changeset, detection ->

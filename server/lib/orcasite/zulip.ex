@@ -3,9 +3,10 @@ defmodule Orcasite.Zulip do
   Posts messages to one channel on Orcasound's Zulip, as a bot.
 
   Settings come from `config :orcasite, Orcasite.Zulip` (see runtime.exs): `site`,
-  `bot_email`, `api_key` and `channel`. Without all four, `post/2` returns
-  `{:error, :not_configured}` and sends nothing. `client` names the module that sends
-  the request, so tests can replace it.
+  `bot_email`, `api_key` and `channel`. Without all four, or with a site that isn't
+  `https://`, `post/2` returns `{:error, :not_configured}` and sends nothing: the
+  bot's key goes with every request, so it must never travel unencrypted. `client`
+  names the module that sends the request, so tests can replace it.
   """
 
   @callback post_message(settings :: map(), topic :: String.t(), content :: String.t()) ::
@@ -31,8 +32,9 @@ defmodule Orcasite.Zulip do
   defp settings(config) do
     settings = Map.new(@settings, &{&1, Keyword.get(config, &1)})
 
-    if Enum.all?(Map.values(settings), &(is_binary(&1) and &1 != "")),
-      do: {:ok, settings},
-      else: :error
+    if Enum.all?(Map.values(settings), &(is_binary(&1) and &1 != "")) and
+         URI.parse(settings.site).scheme == "https",
+       do: {:ok, settings},
+       else: :error
   end
 end
