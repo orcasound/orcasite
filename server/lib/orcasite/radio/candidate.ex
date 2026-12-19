@@ -141,9 +141,10 @@ defmodule Orcasite.Radio.Candidate do
       change manage_relationship(:detections, on_lookup: :relate, on_no_match: {:create, :seed})
     end
 
+    # Returns every candidate within reach. Two can be: a detection that arrives
+    # late may fall in the gap between candidates that are under 6 minutes apart.
+    # Detection.Changes.UpdateCandidate joins it to the closest one.
     read :find_nearby_candidate do
-      get? true
-
       argument :category, Orcasite.Types.DetectionCategory do
         allow_nil? false
       end
