@@ -141,6 +141,8 @@ mix test                        # everything
 mix test test/path/to_test.exs:42  # one test, by line
 ```
 
+Tests never call outside services. To test a client of one, such as the Zulip client, start a local server for the test with [`Orcasite.HTTPStub`](server/test/support/http_stub.ex) and point the client at it.
+
 ## Deployment
 
 For the moment, this app is running on Heroku. The server runs as an OTP release, built alongside the UI at the end of the slug build ([`server/compile`](server/compile)) and started by [`server/Procfile`](server/Procfile). A single prebuilt artifact is promoted through the pipeline — dev to staging to production — rather than each environment building its own.
