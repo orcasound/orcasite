@@ -27,6 +27,14 @@ config :orcasite, Orcasite.Repo,
 config :orcasite, Orcasite.Mailer, adapter: Swoosh.Adapters.Test
 config :orcasite, Oban, testing: :inline
 
+# Messages for Zulip go to the test process instead (see Orcasite.Zulip.TestClient).
+config :orcasite, Orcasite.Zulip,
+  client: Orcasite.Zulip.TestClient,
+  site: "https://zulip.example.com",
+  bot_email: "orcasite-bot@zulip.example.com",
+  api_key: "test-key",
+  channel: "moderators"
+
 # Where new spectrograms would be stored; set for production in runtime.exs.
 # Nothing is written to it from the test suite, but creating an image records it.
 config :orcasite,
