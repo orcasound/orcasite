@@ -43,5 +43,10 @@ defmodule Orcasite.Radio.DetectionCandidateTest do
     assert DateTime.compare(joined.min_time, DateTime.add(@start, 0)) == :eq
     assert DateTime.compare(joined.max_time, DateTime.add(@start, 100)) == :eq
     assert candidate(late).detection_count == 1
+
+    # 100 seconds after the early candidate's range, 40 before the late one.
+    nearer_late = submit(feed, 200)
+    assert nearer_late.candidate_id == late.candidate_id
+    assert candidate(late).detection_count == 2
   end
 end
