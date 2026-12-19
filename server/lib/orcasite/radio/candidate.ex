@@ -141,6 +141,9 @@ defmodule Orcasite.Radio.Candidate do
       change manage_relationship(:detections, on_lookup: :relate, on_no_match: {:create, :seed})
     end
 
+    # Returns the candidate closest to the timestamp, if any is within reach.
+    # More than one can be: a detection that arrives late may fall in the gap
+    # between candidates that are under 6 minutes apart.
     read :find_nearby_candidate do
       get? true
 
@@ -154,6 +157,7 @@ defmodule Orcasite.Radio.Candidate do
 
       prepare fn query, _context ->
         require Ash.Query
+        require Ash.Sort
         timestamp = Ash.Query.get_argument(query, :timestamp)
         within_minutes = Ash.Query.get_argument(query, :within_minutes)
         category = Ash.Query.get_argument(query, :category)
@@ -179,6 +183,21 @@ defmodule Orcasite.Radio.Candidate do
           feed_id == ^feed_id and ^max_time >= min_time and max_time >= ^min_time and
             category == ^category
         )
+        # Seconds from the timestamp to the candidate's time range: 0 inside it.
+        |> Ash.Query.sort([
+          {Ash.Sort.expr_sort(
+             fragment(
+               "GREATEST(EXTRACT(EPOCH FROM (? - ?)), EXTRACT(EPOCH FROM (? - ?)), 0)",
+               min_time,
+               type(^timestamp, :utc_datetime_usec),
+               type(^timestamp, :utc_datetime_usec),
+               max_time
+             ),
+             :float
+           ), :asc},
+          {:min_time, :asc}
+        ])
+        |> Ash.Query.limit(1)
       end
     end
 
