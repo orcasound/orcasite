@@ -116,13 +116,23 @@ if config_env() == :prod do
     # an npm process idling in front of it for the dyno's life (about 67 MB
     # on a dyno that was already over its quota, see #1069). The port matches
     # what the router forwards to.
+    #
+    # The MALLOC_ variables make glibc give large blocks back to the system as
+    # soon as they are freed. By default it keeps them, and drawing link-preview
+    # images frees enough of them to grow Next by hundreds of megabytes (#1028).
+    # 131072 bytes is glibc's own starting value; setting it stops glibc from
+    # raising it as the process runs.
     watchers: [
       node: [
         Path.expand("ui/node_modules/next/dist/bin/next"),
         "start",
         "-p",
         System.get_env("UI_PORT") || "3000",
-        cd: Path.expand("ui")
+        cd: Path.expand("ui"),
+        env: [
+          {"MALLOC_MMAP_THRESHOLD_", "131072"},
+          {"MALLOC_TRIM_THRESHOLD_", "131072"}
+        ]
       ]
     ]
 
