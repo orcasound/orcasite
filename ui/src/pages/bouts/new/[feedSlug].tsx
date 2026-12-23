@@ -7,17 +7,23 @@ import LoadingSpinner from "@/components/LoadingSpinner";
 import { AudioCategory, useFeedQuery } from "@/graphql/generated";
 import type { NextPageWithLayout } from "@/pages/_app";
 
+/** The date a search parameter gives, or undefined if it is missing or no date. */
+function dateParam(value: string | null) {
+  const date = value ? new Date(value) : undefined;
+  return date && !isNaN(date.getTime()) ? date : undefined;
+}
+
 const NewBoutPage: NextPageWithLayout = () => {
   const params = useParams<{ feedSlug?: string }>();
 
   const searchParams = useSearchParams();
 
   const feedSlug = params?.feedSlug;
-  const time = searchParams.get("time");
-  let targetTime: Date | undefined;
-  if (typeof time === "string" && !isNaN(new Date(time).getTime())) {
-    targetTime = new Date(time);
-  }
+  // `time` is where the play head starts, and `until` how far the timeline
+  // reaches, for a link to a stretch of the recording. `until` isn't the
+  // bout's end: a moderator still marks that.
+  const targetTime = dateParam(searchParams.get("time"));
+  const until = dateParam(searchParams.get("until"));
   const audioCategories = Object.values(AudioCategory);
   const categoryParam = searchParams.get("category");
   const targetAudioCategory = audioCategories.find(
@@ -45,6 +51,7 @@ const NewBoutPage: NextPageWithLayout = () => {
           isNew={true}
           feed={feed}
           targetTime={targetTime}
+          until={until}
           targetAudioCategory={targetAudioCategory}
         />
       </main>
