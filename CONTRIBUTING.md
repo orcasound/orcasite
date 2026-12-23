@@ -76,10 +76,10 @@ review, split it. Follow the style of the code around it.
 **Respect licenses.** Only submit code and other material that can be shared under our
 [AGPL license](LICENSE). That includes anything an AI tool copied from somewhere else.
 
-**Show that it works.** Run the [tests](README.md#tests) before you ask for review, and say what you
-checked and what you didn't. Include a screenshot or short video for UI changes, tests for new
-features, and docs for anything users will notice. When you fix a bug, add a test that would have
-caught it.
+**Show that it works.** Run the [tests](README.md#tests) and make sure they pass before you ask for
+review, and say what you checked and what you didn't. Include a screenshot or short video for UI
+changes, tests for new features, and docs for anything users will notice. When you fix a bug, add a
+test that would have caught it.
 
 **Ask early if you're unsure.** For feedback on something unfinished, open a draft pull request and
 say what's rough or what you haven't read yet. It has to meet the rest of these rules once you mark
@@ -123,9 +123,9 @@ Maintainers may close a pull request if its author can't explain it or hasn't te
 - Required checks have to pass.
 - Every review comment, from a person or a bot, gets a fix or a short reason why not.
 - Risky changes need approval from a maintainer who isn't the author. An AI review doesn't count. If
-  nobody has reviewed it after 1 week, a maintainer can merge it anyway, even their own PRs. They say
-  on the pull request that it wasn't reviewed, so someone can look at it later, and check that it
-  works once it's deployed.
+  the author has write access and nobody has reviewed it after 1 week, a maintainer can merge it
+  anyway, even their own PRs. They say on the pull request that it wasn't reviewed, so someone can
+  look at it later, and check that it works once it's deployed.
 - If you don't have write access to the repo, a maintainer reviews and merges your pull request. If you
   do have write access, you can merge changes once checks pass. For larger changes, tag the people
   affected, say when you plan to merge, and leave it open 1 week for comments.
