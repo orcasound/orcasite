@@ -127,8 +127,9 @@ Maintainers may close a pull request if its author can't explain it or hasn't te
   anyway, even their own PRs. They say on the pull request that it wasn't reviewed, so someone can
   look at it later, and check that it works once it's deployed.
 - If you don't have write access to the repo, a maintainer reviews and merges your pull request. If you
-  do have write access, you can merge changes once checks pass. For larger changes, tag the people
-  affected, say when you plan to merge, and leave it open 1 week for comments.
+  do have write access, you can merge changes once checks pass and any approval they need is in. For
+  larger changes, tag the people affected, say when you plan to merge, and leave it open 1 week for
+  comments.
 - If your pull request goes quiet for a week, post a reminder there or in Zulip.
 
 When you review someone's work, explain your reasoning and point out what works, not only what
