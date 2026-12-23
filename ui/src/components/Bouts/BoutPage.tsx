@@ -34,7 +34,7 @@ import {
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import { keepPreviousData } from "@tanstack/react-query";
-import { addMinutes, format, max, min, subDays, subMinutes } from "date-fns";
+import { addMinutes, format, min, subDays, subMinutes } from "date-fns";
 import _ from "lodash";
 import { useRouter } from "next/router";
 import {
@@ -73,18 +73,26 @@ import { BoutNotifications } from "./BoutNotifications";
 import BoutScrubBar from "./BoutScrubBar";
 import { BoutTags } from "./BoutTags";
 import CategoryIcon from "./CategoryIcon";
+import {
+  openingTimeline,
+  TIMELINE_BUFFER_MINUTES,
+  TIMELINE_STEP_MINUTES,
+} from "./openingTimeline";
 
 export default function BoutPage({
   isNew,
   feed,
   targetAudioCategory,
   targetTime,
+  until,
   bout,
 }: {
   isNew: boolean;
   feed: FeedQuery["feed"];
   targetAudioCategory?: AudioCategory;
   targetTime?: Date;
+  /** How far after `targetTime` to open the timeline, if a link says */
+  until?: Date;
   bout?: BoutQuery["bout"];
 }) {
   const theme = useTheme();
@@ -137,25 +145,16 @@ export default function BoutPage({
     targetAudioCategory ?? bout?.category,
   );
 
-  const timeBuffer = 5; // minutes
-  const nearestMinutes = 15;
-  const [timelineStartTime, setTimelineStartTime] = useState<Date>(
-    roundToNearest(
-      subMinutes(targetTime, timeBuffer),
-      nearestMinutes * 60 * 1000,
-      "floor",
-    ),
-  );
-  const [timelineEndTime, setTimelineEndTime] = useState<Date>(
-    min([
+  const [openedOn] = useState(() =>
+    openingTimeline({
+      targetTime,
+      boutEndTime: bout?.endTime ? new Date(bout.endTime) : undefined,
+      until,
       now,
-      roundToNearest(
-        max([targetTime, addMinutes(bout?.endTime ?? targetTime, timeBuffer)]),
-        nearestMinutes * 60 * 1000,
-        "ceil",
-      ),
-    ]),
+    }),
   );
+  const [timelineStartTime, setTimelineStartTime] = useState(openedOn.start);
+  const [timelineEndTime, setTimelineEndTime] = useState(openedOn.end);
 
   // With the current implementation of the spectrogram, the play head is
   // fixed at the center of the spectrogram. The timeline start and end are about the full
@@ -169,32 +168,29 @@ export default function BoutPage({
   const expandTimelineStart = useCallback(() => {
     setTimelineStartTime((timelineStartTime) =>
       roundToNearest(
-        subMinutes(timelineStartTime, timeBuffer),
-        nearestMinutes * 60 * 1000,
+        subMinutes(timelineStartTime, TIMELINE_BUFFER_MINUTES),
+        TIMELINE_STEP_MINUTES * 60 * 1000,
         "floor",
       ),
     );
-  }, [nearestMinutes]);
+  }, []);
 
-  const expandTimelineEnd = useCallback(
-    (currentTime: Date) => {
-      setTimelineEndTime((timelineEndTime) =>
-        min([
-          currentTime,
-          roundToNearest(
-            addMinutes(timelineEndTime, timeBuffer),
-            nearestMinutes * 60 * 1000,
-            "ceil",
-          ),
-        ]),
-      );
-    },
-    [nearestMinutes],
-  );
+  const expandTimelineEnd = useCallback((currentTime: Date) => {
+    setTimelineEndTime((timelineEndTime) =>
+      min([
+        currentTime,
+        roundToNearest(
+          addMinutes(timelineEndTime, TIMELINE_BUFFER_MINUTES),
+          TIMELINE_STEP_MINUTES * 60 * 1000,
+          "ceil",
+        ),
+      ]),
+    );
+  }, []);
 
   const timelineStartTimeMinusADay = subDays(timelineStartTime, 1);
   // If feed is present, and there's no pre-set time,
-  // get latest stream and last <timeBuffer> minutes of segments.
+  // get latest stream and last few minutes of segments.
   // Set time to end of last segment
   const feedStreamQueryResult = useListFeedStreamsQuery(
     {
@@ -462,7 +458,7 @@ export default function BoutPage({
               size="small"
               sx={{ mr: 1 }}
             >
-              -{nearestMinutes} min
+              -{TIMELINE_STEP_MINUTES} min
             </Button>
             {format(playableLimits.min, "h:mm:ss a")}
           </Box>
@@ -495,7 +491,7 @@ export default function BoutPage({
               size="small"
               sx={{ ml: 1 }}
             >
-              +{nearestMinutes} min
+              +{TIMELINE_STEP_MINUTES} min
             </Button>
           </Box>
         </Box>
