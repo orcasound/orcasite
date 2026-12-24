@@ -47,7 +47,27 @@ defmodule Orcasite.Radio.FeedStreamTest do
   live002.ts
   """
 
+  # `live.m3u8` as Orcasound Lab wrote it from 2026-10-16 to 2026-11-25: only the most
+  # recent segments are listed (#1092)
+  @rolling_manifest """
+  #EXTM3U
+  #EXT-X-VERSION:3
+  #EXT-X-TARGETDURATION:10
+  #EXT-X-MEDIA-SEQUENCE:6908
+  #EXTINF:10.005311,
+  #EXT-X-PROGRAM-DATE-TIME:2026-09-22T19:11:35.163-0700
+  live6908.ts
+  #EXTINF:10.005311,
+  #EXT-X-PROGRAM-DATE-TIME:2026-09-22T19:11:45.168-0700
+  live6909.ts
+  """
+
   describe "parse_manifest/3" do
+    test "refuses a playlist that lists only recent segments" do
+      assert {:error, {:rolling_playlist, 6908}} =
+               FeedStream.parse_manifest(@rolling_manifest, @feed_stream)
+    end
+
     test "parses the legacy segment-muxer format" do
       assert {:ok, segments} = FeedStream.parse_manifest(@legacy_manifest, @feed_stream)
 

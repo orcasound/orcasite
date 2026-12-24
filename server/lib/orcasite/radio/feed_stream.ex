@@ -4,6 +4,8 @@ defmodule Orcasite.Radio.FeedStream do
     extensions: [AshAdmin.Resource, AshUUID, AshGraphql.Resource, AshJsonApi.Resource],
     data_layer: AshPostgres.DataLayer
 
+  require Logger
+
   resource do
     description """
       Represents an m3u8 file in S3 (audio segment manifest, lists .ts files in order with their length).
@@ -119,7 +121,9 @@ defmodule Orcasite.Radio.FeedStream do
       argument :timestamp, :utc_datetime_usec, allow_nil?: false
       argument :feed_id, :string, allow_nil?: false
 
-      prepare build(sort: [start_time: :asc], limit: 1)
+      # A stream whose playlist was refused has no end time, so it also matches
+      # timestamps after the next stream started. The latest start is the right one.
+      prepare build(sort: [start_time: :desc], limit: 1)
 
       filter expr(
                feed_id == ^arg(:feed_id) and
@@ -403,6 +407,15 @@ defmodule Orcasite.Radio.FeedStream do
                    %{status: :success} -> {:ok, feed_stream}
                    %{errors: error} -> {:error, error}
                  end
+               else
+                 # Reading the same playlist again would give the same answer,
+                 # so an error here would only make the job retry.
+                 {:error, {:rolling_playlist, media_sequence}} ->
+                   log_rolling_playlist_once(feed_stream, media_sequence)
+                   {:ok, feed_stream}
+
+                 {:error, error} ->
+                   {:error, error}
                end
              end)
     end
@@ -536,11 +549,17 @@ defmodule Orcasite.Radio.FeedStream do
   stream's `start_time`, which comes from the S3 folder name. When a segment
   is preceded by an `#EXT-X-PROGRAM-DATE-TIME` tag, its timestamp is carried
   as `program_date_time` but does not affect the computed times (see #1041).
+
+  Those times are right only if the playlist starts with the folder's first
+  segment. A playlist whose `#EXT-X-MEDIA-SEQUENCE` is above 0 has dropped
+  its earliest segments, so it returns `{:error, {:rolling_playlist, n}}`
+  rather than placing its segments at the start of the folder (#1092).
   """
   @spec parse_manifest(String.t(), t(), map() | nil) :: {:ok, [map()]} | {:error, term()}
   def parse_manifest(body, feed_stream, feed \\ nil) do
-    with {:ok, %ExM3U8.MediaPlaylist{timeline: timeline}} <-
-           ExM3U8.deserialize_media_playlist(body, []) do
+    with {:ok, %ExM3U8.MediaPlaylist{timeline: timeline, info: info}} <-
+           ExM3U8.deserialize_media_playlist(body, []),
+         :ok <- check_starts_at_first_segment(info) do
       {segments, _offset_ms, _program_date_time} =
         Enum.reduce(timeline, {[], Decimal.new(0), nil}, fn
           %ExM3U8.Tags.ProgramDateTime{date: date}, {acc, offset_ms, _} ->
@@ -576,6 +595,29 @@ defmodule Orcasite.Radio.FeedStream do
         end)
 
       {:ok, Enum.reverse(segments)}
+    end
+  end
+
+  defp check_starts_at_first_segment(%{media_sequence: media_sequence})
+       when is_integer(media_sequence) and media_sequence > 0,
+       do: {:error, {:rolling_playlist, media_sequence}}
+
+  defp check_starts_at_first_segment(_info), do: :ok
+
+  # A playlist is read every time the node uploads one, about every ten
+  # seconds, so this is logged once a day for each stream.
+  defp log_rolling_playlist_once(feed_stream, media_sequence) do
+    key = {:rolling_playlist, feed_stream.id}
+
+    # Only reading an entry expires it: `put_new` would find an expired one
+    # still there, and this would never be logged again.
+    if is_nil(Orcasite.Cache.get(key)) do
+      Orcasite.Cache.put(key, true, ttl: :timer.hours(24))
+
+      Logger.error(
+        "Not ingesting segments from #{feed_stream.playlist_m3u8_path}: it starts at " <>
+          "segment #{media_sequence} instead of the folder's first segment. See orcasite#1092."
+      )
     end
   end
 
