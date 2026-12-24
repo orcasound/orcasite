@@ -605,7 +605,13 @@ defmodule Orcasite.Radio.FeedStream do
   # A playlist is read every time the node uploads one, about every ten
   # seconds, so this is logged once a day for each stream.
   defp log_rolling_playlist_once(feed_stream, media_sequence) do
-    if Orcasite.Cache.put_new({:rolling_playlist, feed_stream.id}, true, ttl: :timer.hours(24)) do
+    key = {:rolling_playlist, feed_stream.id}
+
+    # Only reading an entry expires it: `put_new` would find an expired one
+    # still there, and this would never be logged again.
+    if is_nil(Orcasite.Cache.get(key)) do
+      Orcasite.Cache.put(key, true, ttl: :timer.hours(24))
+
       Logger.error(
         "Not ingesting segments from #{feed_stream.playlist_m3u8_path}: it starts at " <>
           "segment #{media_sequence} instead of the folder's first segment. See orcasite#1092."

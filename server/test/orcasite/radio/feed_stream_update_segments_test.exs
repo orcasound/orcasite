@@ -99,4 +99,16 @@ defmodule Orcasite.Radio.FeedStreamUpdateSegmentsTest do
 
     refute capture_log(fn -> assert {:ok, _} = run_job(feed_stream) end) =~ "Not ingesting"
   end
+
+  test "logs a playlist that lists only recent segments again after a day", %{
+    feed_stream: feed_stream
+  } do
+    serve_from_s3!(playlist(6908, ~w(live6908.ts live6909.ts)))
+
+    # The mark left by an earlier log line, now expired.
+    Orcasite.Cache.put({:rolling_playlist, feed_stream.id}, true, ttl: 1)
+    Process.sleep(10)
+
+    assert capture_log(fn -> run_job(feed_stream) end) =~ "Not ingesting segments"
+  end
 end
