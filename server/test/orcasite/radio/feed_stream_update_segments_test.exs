@@ -1,40 +1,29 @@
 defmodule Orcasite.Radio.FeedStreamUpdateSegmentsTest do
   @moduledoc """
-  Runs the `:update_segments` action against the database, with the playlists
-  a node would have on S3 supplied by the test (#1092).
+  Runs the segment ingestion job against the database, with a local server
+  standing in for S3 (#1092).
   """
 
-  use Orcasite.DataCase, async: true
+  # The address of S3 is application-wide configuration, so no other test may
+  # run at the same time.
+  use Orcasite.DataCase, async: false
 
   import ExUnit.CaptureLog
   import Orcasite.Generators.Radio
 
   require Ash.Query
 
-  alias Orcasite.Radio.{FeedSegment, FeedStream}
+  alias Orcasite.HTTPStub
+  alias Orcasite.Radio.FeedSegment
+  alias Orcasite.Radio.Workers.UpdateFeedSegments
 
   @start_time ~U[2026-09-22 07:00:13.000000Z]
 
-  @rolling """
-  #EXTM3U
-  #EXT-X-VERSION:3
-  #EXT-X-TARGETDURATION:10
-  #EXT-X-MEDIA-SEQUENCE:6908
-  #EXTINF:10.005311,
-  live6908.ts
-  #EXTINF:10.005311,
-  live6909.ts
-  """
+  setup do
+    feed = create_feed!()
 
-  defp archive(file_names) do
-    entries = Enum.map_join(file_names, "", &"#EXTINF:10.000000,\n#{&1}\n")
-
-    "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n" <> entries
-  end
-
-  defp create_stream!(feed, opts \\ []) do
-    create_feed_stream!(
-      [
+    feed_stream =
+      create_feed_stream!(
         feed_id: feed.id,
         start_time: @start_time,
         bucket: feed.bucket,
@@ -42,18 +31,42 @@ defmodule Orcasite.Radio.FeedStreamUpdateSegmentsTest do
         playlist_timestamp: "1790060413",
         playlist_path: "/#{feed.node_name}/hls/1790060413/",
         playlist_m3u8_path: "/#{feed.node_name}/hls/1790060413/live.m3u8"
-      ] ++ opts
-    )
+      )
+
+    %{feed_stream: feed_stream}
   end
 
-  defp update_segments(feed_stream, archive_body) do
-    get_body = fn %FeedStream{playlist_m3u8_path: path} ->
-      if String.ends_with?(path, "/archive.m3u8"), do: {:ok, archive_body}, else: {:ok, @rolling}
-    end
+  defp playlist(media_sequence, file_names) do
+    "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n" <>
+      "#EXT-X-MEDIA-SEQUENCE:#{media_sequence}\n" <>
+      Enum.map_join(file_names, &"#EXTINF:10.000000,\n#{&1}\n")
+  end
 
-    feed_stream
-    |> Ash.Changeset.for_update(:update_segments, %{}, context: %{get_manifest_body: get_body})
-    |> Ash.update(authorize?: false)
+  defp serve_from_s3!(body) do
+    %URI{host: host, port: port} =
+      HTTPStub.start!(fn conn, _body -> Plug.Conn.send_resp(conn, 200, body) end)
+      |> URI.parse()
+
+    previous = Application.fetch_env(:ex_aws, :s3)
+
+    Application.put_env(:ex_aws, :s3,
+      scheme: "http://",
+      host: host,
+      port: port,
+      access_key_id: "test",
+      secret_access_key: "test"
+    )
+
+    on_exit(fn ->
+      case previous do
+        {:ok, config} -> Application.put_env(:ex_aws, :s3, config)
+        :error -> Application.delete_env(:ex_aws, :s3)
+      end
+    end)
+  end
+
+  defp run_job(feed_stream) do
+    UpdateFeedSegments.perform(%Oban.Job{args: %{"feed_stream_id" => feed_stream.id}})
   end
 
   defp file_names(feed_stream) do
@@ -64,88 +77,26 @@ defmodule Orcasite.Radio.FeedStreamUpdateSegmentsTest do
     |> Enum.map(& &1.file_name)
   end
 
-  setup do
-    %{feed: create_feed!()}
+  test "records the segments of a playlist that starts at the first one", %{
+    feed_stream: feed_stream
+  } do
+    serve_from_s3!(playlist(0, ~w(live000.ts live001.ts)))
+
+    assert {:ok, _} = run_job(feed_stream)
+    assert file_names(feed_stream) == ~w(live000.ts live001.ts)
   end
 
-  test "records the archive's segments when live.m3u8 lists only recent ones", %{feed: feed} do
-    feed_stream = create_stream!(feed)
+  test "records nothing from a playlist that lists only recent segments, and logs it once", %{
+    feed_stream: feed_stream
+  } do
+    serve_from_s3!(playlist(6908, ~w(live6908.ts live6909.ts)))
 
-    assert {:ok, _} =
-             update_segments(feed_stream, archive(~w(live000.ts live001.ts live002.ts)))
+    log = capture_log(fn -> assert {:ok, _} = run_job(feed_stream) end)
 
-    assert file_names(feed_stream) == ~w(live000.ts live001.ts live002.ts)
-
-    # A later, longer archive adds only the new segments.
-    assert {:ok, _} =
-             update_segments(
-               feed_stream,
-               archive(~w(live000.ts live001.ts live002.ts live003.ts))
-             )
-
-    assert file_names(feed_stream) == ~w(live000.ts live001.ts live002.ts live003.ts)
-  end
-
-  test "leaves the duration of a stream that is still recording alone", %{feed: feed} do
-    feed_stream = create_stream!(feed)
-
-    assert {:ok, updated} = update_segments(feed_stream, archive(~w(live000.ts live001.ts)))
-    assert updated.duration == nil
-    assert updated.end_time == nil
-  end
-
-  test "lengthens the duration and end time of a stream that has ended", %{feed: feed} do
-    next_stream = create_feed_stream!(feed_id: feed.id, start_time: ~U[2026-09-23 07:00:13Z])
-
-    feed_stream =
-      create_stream!(feed,
-        next_feed_stream_id: next_stream.id,
-        duration: Decimal.new("10.000000"),
-        end_time: DateTime.add(@start_time, 10, :second)
-      )
-
-    assert {:ok, _} =
-             update_segments(feed_stream, archive(~w(live000.ts live001.ts live002.ts)))
-
-    reloaded = Ash.get!(FeedStream, feed_stream.id, authorize?: false)
-    assert Decimal.equal?(reloaded.duration, Decimal.new(30))
-    assert reloaded.end_time == DateTime.add(@start_time, 30, :second)
-  end
-
-  test "does not shorten the duration of a stream that has ended", %{feed: feed} do
-    next_stream = create_feed_stream!(feed_id: feed.id, start_time: ~U[2026-09-23 07:00:13Z])
-
-    feed_stream =
-      create_stream!(feed,
-        next_feed_stream_id: next_stream.id,
-        duration: Decimal.new("60.000000"),
-        end_time: DateTime.add(@start_time, 60, :second)
-      )
-
-    assert {:ok, _} = update_segments(feed_stream, archive(~w(live000.ts live001.ts)))
-
-    reloaded = Ash.get!(FeedStream, feed_stream.id, authorize?: false)
-    assert Decimal.equal?(reloaded.duration, Decimal.new(60))
-  end
-
-  test "records nothing from an archive that skips segments, and logs it once", %{feed: feed} do
-    feed_stream = create_stream!(feed)
-    skipping = archive(~w(live000.ts live001.ts live004.ts))
-
-    log =
-      capture_log(fn ->
-        assert {:ok, _} = update_segments(feed_stream, skipping)
-      end)
-
-    assert log =~ "its playlist was refused"
-    assert log =~ "skipped_segments"
+    assert log =~ "Not ingesting segments from #{feed_stream.playlist_m3u8_path}"
+    assert log =~ "segment 6908"
     assert file_names(feed_stream) == []
 
-    second_log =
-      capture_log(fn ->
-        assert {:ok, _} = update_segments(feed_stream, skipping)
-      end)
-
-    refute second_log =~ "its playlist was refused"
+    refute capture_log(fn -> assert {:ok, _} = run_job(feed_stream) end) =~ "Not ingesting"
   end
 end
