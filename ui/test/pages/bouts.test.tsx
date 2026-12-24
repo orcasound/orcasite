@@ -1,4 +1,5 @@
 import { type BoutFixture, buildBout } from "@test/fixtures/bouts";
+import { buildFeed } from "@test/fixtures/feeds";
 import {
   ASH_DEFAULT_MAX_PAGE_SIZE,
   offsetPage,
@@ -7,7 +8,11 @@ import {
 import { renderWithProviders, screen, waitFor, within } from "@test/utils";
 import type { UserEvent } from "@testing-library/user-event";
 
-import type { BoutsQueryVariables } from "@/graphql/generated";
+import type {
+  BoutsQueryVariables,
+  DetectionCategory,
+  DetectionsQueryVariables,
+} from "@/graphql/generated";
 import BoutsPage from "@/pages/bouts";
 
 // Lives outside src/pages because Next turns every file in there into a route.
@@ -69,6 +74,52 @@ function serveBouts(
   });
 }
 
+/**
+ * No bouts, and one feed per entry of `detectionsByFeed`, each with that many
+ * recent detections in each category.
+ */
+function serveFeeds(
+  detectionsByFeed: Record<string, Partial<Record<DetectionCategory, number>>>,
+) {
+  const feeds = Object.keys(detectionsByFeed).map((name) => {
+    const slug = name.toLowerCase().replace(/\s+/g, "-");
+    return buildFeed(`feed_${slug}`, { name, slug });
+  });
+
+  stubGraphql({
+    feeds: () => ({ feeds }),
+    bouts: () => ({ bouts: offsetPage([], { limit: 50, offset: 0 }) }),
+    detections: (variables: DetectionsQueryVariables) => {
+      const feed = feeds.find(
+        ({ slug }) => slug === variables.filter?.feed?.slug?.eq,
+      );
+      const counts = feed ? detectionsByFeed[feed.name] : {};
+      const results = Object.entries(counts).flatMap(([category, n]) =>
+        Array.from({ length: n }, (_, index) => ({
+          id: `${feed?.id}_${category}_${index}`,
+          category,
+          description: null,
+          listenerCount: 1,
+          playlistTimestamp: 0,
+          playerOffset: 0,
+          timestamp: new Date(),
+          visible: true,
+          sourceIp: null,
+          source: "HUMAN",
+          feedId: feed?.id,
+          candidate: null,
+        })),
+      );
+      return { detections: offsetPage(results, { limit: 100, offset: 0 }) };
+    },
+  });
+}
+
+const visibleFeedNames = (names: string[]) =>
+  screen
+    .getAllByText(new RegExp(`^(${names.join("|")})$`))
+    .map((element) => element.textContent);
+
 // the list has a pagination control above it and one below; both drive the same page
 const nextPageButton = () =>
   screen.getAllByRole("button", { name: /go to next page/i })[0];
@@ -107,6 +158,34 @@ async function collectBoutsAcrossPages(user: UserEvent) {
 }
 
 describe("BoutsPage", () => {
+  it.each([
+    ["Whale detections", ["Bravo", "Charlie", "Alpha"]],
+    ["Vessel detections", ["Charlie", "Alpha", "Bravo"]],
+    ["Other detections", ["Bravo", "Alpha", "Charlie"]],
+  ])("sorts feeds by %s, most first", async (option, expected) => {
+    const names = ["Alpha", "Bravo", "Charlie"];
+    serveFeeds({
+      Alpha: { WHALE: 1, VESSEL: 2, OTHER: 1 },
+      Bravo: { WHALE: 3, OTHER: 4 },
+      Charlie: { WHALE: 2, VESSEL: 4 },
+    });
+    const { user } = renderWithProviders(<BoutsPage />);
+    await screen.findByText("Alpha");
+    // every feed has detections, so none says "No recent" once all have loaded
+    await waitFor(() =>
+      expect(
+        screen.queryAllByRole("button", { name: /no recent detections/i }),
+      ).toHaveLength(0),
+    );
+    expect(visibleFeedNames(names)).toEqual(names);
+
+    // the "Sort by" select, showing its default
+    await user.click(screen.getByText("Name"));
+    await user.click(screen.getByRole("option", { name: option }));
+
+    expect(visibleFeedNames(names)).toEqual(expected);
+  });
+
   it("keeps the current page on screen while the next one loads", async () => {
     serveBouts(buildEndedBouts(120), { holdOffset: DEFAULT_PAGE_SIZE });
     const { user } = renderWithProviders(<BoutsPage />);

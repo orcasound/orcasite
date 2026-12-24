@@ -28,23 +28,7 @@ defmodule Orcasite.Radio.Detection.Changes.UpdateCandidate do
             })
             |> Ash.create!()
 
-          candidates ->
-            # Choose candidate that's closest to detection's timestamps
-            candidate =
-              Enum.min_by(
-                candidates,
-                fn candidate ->
-                  [
-                    {candidate.min_time, detection.timestamp},
-                    {candidate.max_time, detection.timestamp}
-                  ]
-                  |> Enum.map(fn {t1, t2} ->
-                    Kernel.abs(DateTime.diff(t1, t2, :millisecond))
-                  end)
-                  |> Enum.min()
-                end
-              )
-
+          [candidate] ->
             detections =
               candidate.detections
               |> Kernel.++([detection])
@@ -60,11 +44,15 @@ defmodule Orcasite.Radio.Detection.Changes.UpdateCandidate do
               tl(detections)
               |> Enum.reduce(hd(detections).timestamp, &datetime_max(&1.timestamp, &2))
 
+            # A visible detection makes its candidate visible, the rule set_visible
+            # applies too. Otherwise a new report would join a hidden candidate and
+            # be seen only by moderators.
             candidate
             |> Ash.Changeset.for_update(:update, %{
               detection_count: detection_count,
               min_time: min_time,
-              max_time: max_time
+              max_time: max_time,
+              visible: candidate.visible == true or detection.visible == true
             })
             |> Ash.update!(authorize?: false)
         end

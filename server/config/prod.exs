@@ -22,6 +22,4 @@ config :orcasite, Orcasite.Mailer,
 
 config :swoosh, api_client: Swoosh.ApiClient.Finch, finch_name: Orcasite.Finch
 
-config :orcasite, OrcasiteWeb.Guardian, issuer: "orcasite"
-
 config :orcasite, :env, :prod

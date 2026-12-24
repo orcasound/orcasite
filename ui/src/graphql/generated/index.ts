@@ -83,21 +83,6 @@ export type FeedPartsFragment = {
   latLng: { lat: number; lng: number };
 };
 
-export type FeedSegmentPartsFragment = {
-  id: string;
-  startTime: Date | null;
-  endTime: Date | null;
-  duration: number | null;
-  bucket: string | null;
-  bucketRegion: string | null;
-  cloudfrontUrl: string | null;
-  fileName: string;
-  playlistM3u8Path: string | null;
-  playlistPath: string | null;
-  playlistTimestamp: string | null;
-  segmentPath: string | null;
-};
-
 export type FeedStreamPartsFragment = {
   id: string;
   startTime: Date | null;
@@ -400,6 +385,12 @@ export type RequestPasswordResetMutation = {
   requestPasswordReset: boolean | null;
 };
 
+export type RequestSignInLinkMutationVariables = Exact<{
+  email: string;
+}>;
+
+export type RequestSignInLinkMutation = { requestSignInLink: boolean | null };
+
 export type ResetPasswordMutationVariables = Exact<{
   password: string;
   passwordConfirmation: string;
@@ -534,6 +525,25 @@ export type SetDetectionVisibleMutation = {
       vars: { [key: string]: any } | null;
     }>;
   };
+};
+
+export type SignInWithLinkMutationVariables = Exact<{
+  token: string;
+}>;
+
+export type SignInWithLinkMutation = {
+  signInWithLink: {
+    user: {
+      id: string;
+      email: string | null;
+      admin: boolean | null;
+      moderator: boolean | null;
+    } | null;
+    errors: Array<{
+      code: string | null;
+      message: string | null;
+    } | null> | null;
+  } | null;
 };
 
 export type SignInWithPasswordMutationVariables = Exact<{
@@ -916,20 +926,6 @@ export type ListFeedStreamsQuery = {
       playlistTimestamp: string | null;
       playlistPath: string | null;
       playlistM3u8Path: string | null;
-      feedSegments: Array<{
-        id: string;
-        startTime: Date | null;
-        endTime: Date | null;
-        duration: number | null;
-        bucket: string | null;
-        bucketRegion: string | null;
-        cloudfrontUrl: string | null;
-        fileName: string;
-        playlistM3u8Path: string | null;
-        playlistPath: string | null;
-        playlistTimestamp: string | null;
-        segmentPath: string | null;
-      }>;
     }> | null;
   } | null;
 };
@@ -1203,25 +1199,6 @@ export const FeedPartsFragmentDoc = new TypedDocumentString(
 }
     `,
   { fragmentName: "FeedParts" },
-);
-export const FeedSegmentPartsFragmentDoc = new TypedDocumentString(
-  `
-    fragment FeedSegmentParts on FeedSegment {
-  id
-  startTime
-  endTime
-  duration
-  bucket
-  bucketRegion
-  cloudfrontUrl
-  fileName
-  playlistM3u8Path
-  playlistPath
-  playlistTimestamp
-  segmentPath
-}
-    `,
-  { fragmentName: "FeedSegmentParts" },
 );
 export const FeedStreamPartsFragmentDoc = new TypedDocumentString(
   `
@@ -1920,6 +1897,51 @@ useRequestPasswordResetMutation.fetcher = (
     options,
   );
 
+export const RequestSignInLinkDocument = new TypedDocumentString(`
+    mutation requestSignInLink($email: String!) {
+  requestSignInLink(input: {email: $email})
+}
+    `);
+
+export const useRequestSignInLinkMutation = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: UseMutationOptions<
+    RequestSignInLinkMutation,
+    TError,
+    RequestSignInLinkMutationVariables,
+    TContext
+  >,
+) => {
+  return useMutation<
+    RequestSignInLinkMutation,
+    TError,
+    RequestSignInLinkMutationVariables,
+    TContext
+  >({
+    mutationKey: ["requestSignInLink"],
+    mutationFn: (variables?: RequestSignInLinkMutationVariables) =>
+      fetcher<RequestSignInLinkMutation, RequestSignInLinkMutationVariables>(
+        RequestSignInLinkDocument,
+        variables,
+      )(),
+    ...options,
+  });
+};
+
+useRequestSignInLinkMutation.getKey = () => ["requestSignInLink"];
+
+useRequestSignInLinkMutation.fetcher = (
+  variables: RequestSignInLinkMutationVariables,
+  options?: RequestInit["headers"],
+) =>
+  fetcher<RequestSignInLinkMutation, RequestSignInLinkMutationVariables>(
+    RequestSignInLinkDocument,
+    variables,
+    options,
+  );
+
 export const ResetPasswordDocument = new TypedDocumentString(`
     mutation resetPassword($password: String!, $passwordConfirmation: String!, $resetToken: String!) {
   resetPassword(
@@ -2282,6 +2304,59 @@ useSetDetectionVisibleMutation.fetcher = (
 ) =>
   fetcher<SetDetectionVisibleMutation, SetDetectionVisibleMutationVariables>(
     SetDetectionVisibleDocument,
+    variables,
+    options,
+  );
+
+export const SignInWithLinkDocument = new TypedDocumentString(`
+    mutation signInWithLink($token: String!) {
+  signInWithLink(input: {token: $token}) {
+    user {
+      id
+      email
+      admin
+      moderator
+    }
+    errors {
+      code
+      message
+    }
+  }
+}
+    `);
+
+export const useSignInWithLinkMutation = <TError = unknown, TContext = unknown>(
+  options?: UseMutationOptions<
+    SignInWithLinkMutation,
+    TError,
+    SignInWithLinkMutationVariables,
+    TContext
+  >,
+) => {
+  return useMutation<
+    SignInWithLinkMutation,
+    TError,
+    SignInWithLinkMutationVariables,
+    TContext
+  >({
+    mutationKey: ["signInWithLink"],
+    mutationFn: (variables?: SignInWithLinkMutationVariables) =>
+      fetcher<SignInWithLinkMutation, SignInWithLinkMutationVariables>(
+        SignInWithLinkDocument,
+        variables,
+      )(),
+    ...options,
+  });
+};
+
+useSignInWithLinkMutation.getKey = () => ["signInWithLink"];
+
+useSignInWithLinkMutation.fetcher = (
+  variables: SignInWithLinkMutationVariables,
+  options?: RequestInit["headers"],
+) =>
+  fetcher<SignInWithLinkMutation, SignInWithLinkMutationVariables>(
+    SignInWithLinkDocument,
     variables,
     options,
   );
@@ -3173,36 +3248,15 @@ export const ListFeedStreamsDocument = new TypedDocumentString(`
   feedStreams(
     feedId: $feedId
     filter: {and: [{startTime: {lessThanOrEqual: $toDateTime}}, {startTime: {greaterThanOrEqual: $dayBeforeFromDateTime}}], or: [{endTime: {isNil: true}}, {endTime: {greaterThanOrEqual: $fromDateTime}}]}
-    sort: {field: START_TIME, order: DESC}
-    limit: 2
+    sort: {field: START_TIME, order: ASC}
   ) {
     count
     results {
       ...FeedStreamParts
-      feedSegments(
-        filter: {and: [{startTime: {lessThanOrEqual: $toDateTime}}, {startTime: {greaterThanOrEqual: $dayBeforeFromDateTime}}], endTime: {greaterThanOrEqual: $fromDateTime}}
-        sort: {field: START_TIME, order: ASC}
-      ) {
-        ...FeedSegmentParts
-      }
     }
   }
 }
-    fragment FeedSegmentParts on FeedSegment {
-  id
-  startTime
-  endTime
-  duration
-  bucket
-  bucketRegion
-  cloudfrontUrl
-  fileName
-  playlistM3u8Path
-  playlistPath
-  playlistTimestamp
-  segmentPath
-}
-fragment FeedStreamParts on FeedStream {
+    fragment FeedStreamParts on FeedStream {
   id
   startTime
   endTime

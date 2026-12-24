@@ -77,19 +77,21 @@ defmodule Orcasite.Radio.Candidate do
       authorize_if always()
     end
 
-    bypass action_type(:read) do
-      authorize_if always()
-    end
-
     bypass action_type(:create) do
       authorize_if always()
     end
 
-    policy changing_attributes([:visible]) do
+    # Moderators read every candidate; everyone else reads only visible ones.
+    policy action_type(:read) do
+      authorize_if actor_attribute_equals(:moderator, true)
+      authorize_if expr(visible == true)
+    end
+
+    policy [action_type([:update, :destroy]), changing_attributes([:visible])] do
       authorize_if actor_attribute_equals(:moderator, true)
     end
 
-    policy expr(is_nil(visible) or not visible) do
+    policy [action_type([:update, :destroy]), expr(is_nil(visible) or not visible)] do
       authorize_if actor_attribute_equals(:moderator, true)
     end
   end
@@ -139,6 +141,9 @@ defmodule Orcasite.Radio.Candidate do
       change manage_relationship(:detections, on_lookup: :relate, on_no_match: {:create, :seed})
     end
 
+    # Returns the candidate closest to the timestamp, if any is within reach.
+    # More than one can be: a detection that arrives late may fall in the gap
+    # between candidates that are under 6 minutes apart.
     read :find_nearby_candidate do
       get? true
 
@@ -152,6 +157,7 @@ defmodule Orcasite.Radio.Candidate do
 
       prepare fn query, _context ->
         require Ash.Query
+        require Ash.Sort
         timestamp = Ash.Query.get_argument(query, :timestamp)
         within_minutes = Ash.Query.get_argument(query, :within_minutes)
         category = Ash.Query.get_argument(query, :category)
@@ -177,6 +183,21 @@ defmodule Orcasite.Radio.Candidate do
           feed_id == ^feed_id and ^max_time >= min_time and max_time >= ^min_time and
             category == ^category
         )
+        # Seconds from the timestamp to the candidate's time range: 0 inside it.
+        |> Ash.Query.sort([
+          {Ash.Sort.expr_sort(
+             fragment(
+               "GREATEST(EXTRACT(EPOCH FROM (? - ?)), EXTRACT(EPOCH FROM (? - ?)), 0)",
+               min_time,
+               type(^timestamp, :utc_datetime_usec),
+               type(^timestamp, :utc_datetime_usec),
+               max_time
+             ),
+             :float
+           ), :asc},
+          {:min_time, :asc}
+        ])
+        |> Ash.Query.limit(1)
       end
     end
 

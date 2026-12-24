@@ -141,6 +141,8 @@ mix test                        # everything
 mix test test/path/to_test.exs:42  # one test, by line
 ```
 
+Tests never call outside services. To test a client of one, such as the Zulip client, start a local server for the test with [`Orcasite.HTTPStub`](server/test/support/http_stub.ex) and point the client at it.
+
 ## Deployment
 
 For the moment, this app is running on Heroku. The server runs as an OTP release, built alongside the UI at the end of the slug build ([`server/compile`](server/compile)) and started by [`server/Procfile`](server/Procfile). A single prebuilt artifact is promoted through the pipeline — dev to staging to production — rather than each environment building its own.
@@ -155,7 +157,7 @@ Because one artifact serves every environment, anything captured while it is bui
 
 - **Server.** Only [`config/runtime.exs`](server/config/runtime.exs) is evaluated at boot, so it is the only config that sees each app's own config vars; `config.exs` and `prod.exs` are frozen into the release when it is built. Anything that differs between environments belongs in `runtime.exs`, and must not be read at compile time: not through `Application.compile_env/2` (the release refuses to boot when the value has changed) and not inside a resource definition (Ash evaluates its DSL when the code is compiled).
 - **UI.** Next inlines `NEXT_PUBLIC_*` into the client bundle at build time, so [`ui/.env.production`](ui/.env.production) deliberately defines none. The GraphQL and socket endpoints resolve same-origin in the browser ([`client.ts`](ui/src/graphql/client.ts), [`useSocket.tsx`](ui/src/hooks/useSocket.tsx)); remaining per-environment values are injected per request by [`runtime-config.ts`](ui/src/pages/api/runtime-config.ts) and read through [`runtimeConfig.ts`](ui/src/utils/runtimeConfig.ts).
-- **Pages.** `getStaticProps` and `getStaticPaths` run during the build, so pages showing environment-specific data must not rely on them. [`listen/index.tsx`](ui/src/pages/listen/index.tsx) uses `getServerSideProps` and renders on every request; [`listen/[feed].tsx`](ui/src/pages/listen/[feed].tsx) prerenders no paths, generating each page on first request and revalidating it after 60 seconds.
+- **Pages.** `getStaticProps` and `getStaticPaths` run during the build, so pages showing environment-specific data must not rely on them. [`listen/index.tsx`](ui/src/pages/listen/index.tsx) uses `getServerSideProps` and renders on every request; [`listen/[feed].tsx`](ui/src/pages/listen/[feed].tsx) prerenders no paths, generating each page on first request and revalidating it after 60 seconds. The report and bout pages work the same way. Link previews need absolute URLs, so pages build them from the serving app's `HOST_URL`, read on the server when the page renders ([`sharePreview.ts`](ui/src/utils/sharePreview.ts)).
 
 Local development builds and runs in a single environment, where inlining is harmless, so [`ui/.env.development`](ui/.env.development) sets `NEXT_PUBLIC_*` normally.
 
@@ -199,6 +201,22 @@ The `POOL_SIZE` config var is necessary due to the current Postgres db having 20
 
 Application logs are collected by [Mezmo](https://www.mezmo.com/).
 
+## Signing in
+
+Moderators sign in with a password or with a link emailed to them. A link works once, for 15 minutes. Where mail is kept on the server instead of being sent (local development, and Heroku review apps), the emails, sign-in links included, are at `/dev/mailbox`. Everywhere else that page returns 404.
+
+On an app that sends real mail, such as dev or staging, anyone with Heroku access can print a sign-in link for an account instead:
+
+```shell
+heroku run -a <app_name> -- _build/prod/rel/orcasite/bin/orcasite eval 'Orcasite.Release.sign_in_link("moderator@example.com")'
+```
+
+## Alerts for moderators on Zulip
+
+Orcasite posts to a private moderators' channel on Orcasound's Zulip when something new happens on a hydrophone, so that moderators know there is something to look at, and when a moderator opens a bout, so that the others know someone has picked it up. OrcaHello's detections, listeners' reports and new bouts each have their own topic. What counts as new is decided in one place, [`Orcasite.Notifications.Novelty`](server/lib/orcasite/notifications/novelty.ex), so that other kinds of alert can reuse it: in short, the first detection from OrcaHello, or the first report from a listener, on a hydrophone after a quiet hour, unless a bout already covers it. Each decision is kept in the `announcements` table, which also records when Zulip accepted the message.
+
+A bot posts the messages. Its settings are the `ZULIP_SITE`, `ZULIP_BOT_EMAIL`, `ZULIP_API_KEY` and `ZULIP_CHANNEL` config vars, set only on production; an app without them posts nothing and logs what it would have posted.
+
 ## Emails
 
 Orcasite uses MJML for email templating. There are a few online MJML renderers, including: [mjml.io](https://mjml.io/try-it-live) and [grapes.js](https://grapesjs.com/demo-mjml.html)
@@ -212,3 +230,5 @@ curl -s https://beta.orcasound.net/api/json/feeds \
 -H "Content-Type: application/vnd.api+json" \
 -H "Accept: application/vnd.api+json"
 ```
+
+To keep a copy of the detections up to date, read `/api/json/detections/changes`. It returns detections in the order they last changed (`updated_at`, then `id`), and each page's `links.next` holds a cursor for the next page, so a read skips no detection even when others are added or removed while it runs. On later runs, filter with `filter[updated_at][greater_than_or_equal]=` set a few minutes before the latest `updated_at` you have. The margin is needed because a change can be committed slightly after the time recorded in its `updated_at`. Reading a detection twice is harmless if you replace your copy of it. The feed doesn't report detections that were deleted, which only an admin can do; a moderator hides a detection instead, and a hidden one comes back with `visible` false.

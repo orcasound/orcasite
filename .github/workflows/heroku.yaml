@@ -13,7 +13,7 @@ jobs:
     if: ${{ github.event.deployment_status.state != 'pending' }}
 
     steps:
-      - uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2.21.1
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
@@ -39,7 +39,7 @@ jobs:
 
     # Check that the deployed app returns successful HTTP response.
     steps:
-      - uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2.21.1
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
@@ -48,7 +48,9 @@ jobs:
         with:
           url: ${{ github.event.deployment.payload.web_url }}
           follow-redirect: true
-          max-attempts: 4
+          # A new review app can take several minutes after its deploy to
+          # answer, so keep trying for about ten minutes.
+          max-attempts: 20
           retry-delay: 30s
         continue-on-error: true
       # Set appropriate status to the deployed commit.

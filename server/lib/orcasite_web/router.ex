@@ -18,7 +18,10 @@ defmodule OrcasiteWeb.Router do
 
     plug Plug.MethodOverride
     plug Plug.Head
-    plug RemoteIp
+    # Heroku's router appends the client's address to X-Forwarded-For. Read
+    # only that header: RemoteIp's defaults also trust X-Real-Ip and others,
+    # which a client can set to anything, and rate limits rely on this.
+    plug RemoteIp, headers: ~w[x-forwarded-for]
   end
 
   pipeline :browser do
@@ -37,8 +40,11 @@ defmodule OrcasiteWeb.Router do
     plug :check_admin_path
   end
 
+  # Everything Next serves passes through here: pages, but also images, scripts
+  # and fonts. So no `accepts` check: requiring HTML answered 406 to any client
+  # that asked only for an image, such as a site fetching a link preview's
+  # og:image with `Accept: image/*`.
   pipeline :nextjs do
-    plug :accepts, ["html"]
     plug :put_secure_browser_headers
   end
 
@@ -101,8 +107,17 @@ defmodule OrcasiteWeb.Router do
     )
   end
 
+  # The mailbox shows every email the server has sent, sign-in links included,
+  # to anyone who opens it. Routes are compiled into the one build that runs
+  # everywhere, so it is guarded at request time: it is served only where mail
+  # is kept on the server instead of being sent (Swoosh's Local adapter), which
+  # is never the case in production.
+  pipeline :mailbox do
+    plug :require_local_mailer
+  end
+
   scope "/dev" do
-    pipe_through(:browser)
+    pipe_through [:browser, :mailbox]
 
     forward("/mailbox", Plug.Swoosh.MailboxPreview)
   end
@@ -119,10 +134,15 @@ defmodule OrcasiteWeb.Router do
                   AshAuthentication.Phoenix.Overrides.Default
                 ]
 
+    # auth_routes_for adds routes for every strategy, including sign-in links
+    # at /admin/user/magic_link. Links are requested and used only through
+    # GraphQL, which applies the rate limits, so these routes are closed.
+    forward "/admin/user/magic_link", OrcasiteWeb.NotFound
+
     auth_routes_for Orcasite.Accounts.User, to: OrcasiteWeb.AuthController, path: "/admin"
 
-    sign_out_route OrcasiteWeb.SubscriberAuthController, "/sign-out", as: :auth
-    post "/sign-out", OrcasiteWeb.SubscriberAuthController, :sign_out
+    sign_out_route OrcasiteWeb.AuthController, "/sign-out", as: :auth
+    post "/sign-out", OrcasiteWeb.AuthController, :sign_out
   end
 
   scope "/" do
@@ -147,26 +167,6 @@ defmodule OrcasiteWeb.Router do
     # Subscription routes
     pipe_through :browser
 
-    sign_out_route OrcasiteWeb.SubscriberAuthController, "/subscriber/sign-out",
-      as: :subscriber_auth
-
-    post "/subscriber/sign-out", OrcasiteWeb.SubscriberAuthController, :sign_out
-
-    sign_out_route OrcasiteWeb.SubscriptionAuthController, "/subscription/sign-out",
-      as: :subscription_auth
-
-    post "/subscription/sign-out", OrcasiteWeb.SubscriptionAuthController, :sign_out
-
-    magic_sign_in_route(
-      Orcasite.Notifications.Subscriber,
-      :manage_subscriptions,
-      auth_routes_prefix: "/auth",
-      as: :subscriber,
-      overrides: [OrcasiteWeb.AuthOverrides, AshAuthentication.Phoenix.Overrides.Default],
-      token_as_route_param?: false,
-      path: "/subscriber/manage_subscriptions"
-    )
-
     magic_sign_in_route(
       Orcasite.Notifications.Subscription,
       :unsubscribe,
@@ -179,8 +179,6 @@ defmodule OrcasiteWeb.Router do
 
     auth_routes_for Orcasite.Notifications.Subscription,
       to: OrcasiteWeb.SubscriptionAuthController
-
-    auth_routes_for Orcasite.Notifications.Subscriber, to: OrcasiteWeb.SubscriberAuthController
   end
 
   scope "/" do
@@ -195,6 +193,13 @@ defmodule OrcasiteWeb.Router do
 
   def log_reverse_proxy_error(error) do
     Logger.warning("ReverseProxyPlug network error: #{inspect(error)}")
+  end
+
+  defp require_local_mailer(conn, _opts) do
+    case Application.get_env(:orcasite, Orcasite.Mailer)[:adapter] do
+      Swoosh.Adapters.Local -> conn
+      _ -> conn |> send_resp(404, "Not Found") |> halt()
+    end
   end
 
   defp check_admin_path(conn, _opts) do
@@ -228,7 +233,10 @@ defmodule OrcasiteWeb.Router do
         |> AshAuthentication.Plug.Helpers.set_actor(:user)
 
       %{clear_session: true} ->
+        # Revoke the session's token as well as dropping the cookie, so that
+        # a copy of the cookie stops working too.
         conn
+        |> AshAuthentication.Plug.Helpers.revoke_session_tokens(:orcasite)
         |> assign(:current_user, nil)
         |> AshAuthentication.Plug.Helpers.set_actor(:user)
         |> clear_session()

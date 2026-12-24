@@ -22,6 +22,8 @@ defmodule Orcasite.Radio.Detection do
       index [:description]
       index [:inserted_at]
       index [:category]
+      # Readers that follow changes sort and page by these two columns.
+      index [:updated_at, :id]
     end
 
     migration_defaults id: "fragment(\"uuid_generate_v7()\")"
@@ -63,7 +65,12 @@ defmodule Orcasite.Radio.Detection do
       description: "Optional unique key for this detection"
 
     create_timestamp :inserted_at
-    update_timestamp :updated_at
+
+    # Public so that a reader can ask for the detections changed since its last read.
+    # Every change bumps it, upserts by submit_machine_detection included. A repair
+    # written in SQL must set it too, or readers that follow changes will miss the
+    # change.
+    update_timestamp :updated_at, public?: true
   end
 
   calculations do
@@ -71,6 +78,8 @@ defmodule Orcasite.Radio.Detection do
   end
 
   relationships do
+    # Not includable through the JSON API, and :changes refuses filters on it: either
+    # would show which report a hidden detection belonged to, and so its category.
     belongs_to :candidate, Candidate, public?: true
 
     belongs_to :feed, Feed do
@@ -86,7 +95,6 @@ defmodule Orcasite.Radio.Detection do
     bypass always() do
       authorize_if AshOban.Checks.AshObanInteraction
       authorize_if actor_attribute_equals(:admin, true)
-      authorize_if action_type(:read)
       authorize_if action(:seed)
       authorize_if action(:submit_detection)
     end
@@ -95,23 +103,55 @@ defmodule Orcasite.Radio.Detection do
       authorize_if actor_attribute_equals(:detection_bot, true)
     end
 
-    policy changing_attributes([:visible]) do
+    # Moderators read every detection. Everyone else reads only visible ones, except
+    # through :changes, which returns hidden detections too so that readers keeping a
+    # copy learn of a hiding; the field policies below cut those down to a tombstone.
+    policy action_type(:read) do
+      authorize_if actor_attribute_equals(:moderator, true)
+      authorize_if action(:changes)
+      authorize_if expr(visible == true)
+    end
+
+    policy [action_type([:create, :update, :destroy]), changing_attributes([:visible])] do
       authorize_if actor_attribute_equals(:moderator, true)
     end
 
-    policy expr(is_nil(visible) or not visible) do
+    policy [action_type([:update, :destroy]), expr(is_nil(visible) or not visible)] do
       authorize_if actor_attribute_equals(:moderator, true)
     end
   end
 
+  # There is no catch-all field policy, so a public field added later won't compile
+  # until it is given a policy here: that is the moment to decide whether a tombstone
+  # may carry it.
   field_policies do
+    # A tombstone: what anyone may read of a detection, hidden or not.
+    field_policy [:feed_id, :timestamp, :updated_at, :visible] do
+      authorize_if always()
+    end
+
     field_policy [:source_ip] do
       authorize_if actor_attribute_equals(:admin, true)
       authorize_if actor_attribute_equals(:moderator, true)
     end
 
-    field_policy :* do
-      authorize_if always()
+    # A hidden detection reaches anyone who isn't a moderator only through :changes,
+    # and these fields are left out. Filters and sorts on them see nil for a hidden
+    # detection, so they can't be used to probe its contents.
+    field_policy [
+      :playlist_timestamp,
+      :player_offset,
+      :listener_count,
+      :description,
+      :source,
+      :category,
+      :idempotency_key,
+      :candidate_id
+    ] do
+      authorize_if AshOban.Checks.AshObanInteraction
+      authorize_if actor_attribute_equals(:admin, true)
+      authorize_if actor_attribute_equals(:moderator, true)
+      authorize_if expr(visible == true)
     end
   end
 
@@ -134,6 +174,51 @@ defmodule Orcasite.Radio.Detection do
 
       filter expr(if not is_nil(^arg(:feed_id)), do: feed_id == ^arg(:feed_id), else: true)
       prepare build(load: [:uuid], sort: [inserted_at: :desc])
+    end
+
+    read :changes do
+      description """
+      Every detection, in order of when it last changed, for readers that keep a copy.
+      Paged by a cursor: follow each page's links.next, which carries page[after]. A
+      cursor never skips a row that exists for the whole read, as an offset can when
+      rows are added or removed between pages. Only cursor paging is allowed, because
+      with offset paging allowed too, the first page would be an offset page and its
+      links.next an offset.
+      """
+
+      pagination do
+        keyset? true
+        countable true
+        default_limit 100
+        max_page_size 1000
+      end
+
+      prepare build(load: [:uuid], sort: [updated_at: :asc, id: :asc])
+
+      # This is the one read that returns hidden detections to everyone, and a filter
+      # through the candidate joins on the raw candidate_id, which the field policies
+      # can't blank. So only moderators may filter on the candidate here. The check runs
+      # just before the query, after the JSON API has added the reader's filter.
+      prepare fn query, context ->
+        moderator? =
+          match?(%{moderator: true}, context.actor) or match?(%{admin: true}, context.actor)
+
+        Ash.Query.before_action(query, fn query ->
+          candidate_filter? =
+            query.filter
+            |> Ash.Filter.relationship_paths(true)
+            |> Enum.any?(&match?([:candidate | _], &1))
+
+          if candidate_filter? and not moderator? do
+            Ash.Query.add_error(
+              query,
+              Ash.Error.Query.InvalidFilterReference.exception(field: :candidate)
+            )
+          else
+            query
+          end
+        end)
+      end
     end
 
     read :by_category do
@@ -179,9 +264,11 @@ defmodule Orcasite.Radio.Detection do
       change fn changeset, _ ->
         changeset
         |> Ash.Changeset.after_action(fn changeset, detection ->
+          # Without authorize?, a hidden candidate would load as nil for a
+          # moderator showing one of its detections again, and the update would fail.
           candidate =
             detection
-            |> Ash.load!(candidate: [:detections])
+            |> Ash.load!([candidate: [:detections]], authorize?: false)
             |> Map.get(:candidate)
 
           # If all detections are hidden, make the candidate hidden
@@ -294,7 +381,7 @@ defmodule Orcasite.Radio.Detection do
         |> Ash.Changeset.after_action(fn changeset, detection ->
           detection =
             detection
-            |> Ash.load!([:feed, :candidate])
+            |> Ash.load!([:feed, :candidate], authorize?: false)
 
           if Ash.Changeset.get_argument(changeset, :send_notifications) do
             AshOban.run_trigger(detection, :send_notification)
@@ -305,6 +392,7 @@ defmodule Orcasite.Radio.Detection do
       end
 
       change __MODULE__.Changes.GenerateSpectrograms
+      change __MODULE__.Changes.CheckNovelty
     end
 
     create :submit_machine_detection do
@@ -348,6 +436,7 @@ defmodule Orcasite.Radio.Detection do
       change __MODULE__.Changes.UpdateCandidate
       change __MODULE__.Changes.GenerateSpectrograms
       change run_oban_trigger(:send_notification)
+      change __MODULE__.Changes.CheckNovelty
     end
 
     update :send_notification do
@@ -393,15 +482,22 @@ defmodule Orcasite.Radio.Detection do
       :description,
       :source,
       :category,
-      :inserted_at
+      :inserted_at,
+      :updated_at,
+      :visible,
+      :feed_id
     ]
 
-    includes [:feed, :candidate]
+    includes [:feed]
 
     routes do
       base "/detections"
 
       index :index
+      # The order is fixed. A reader's sort would put its field ahead of updated_at, so
+      # rows could move behind the cursor, and the cursor in links.next would carry
+      # that field's values, source_ip included.
+      index :changes, route: "/changes", derive_sort?: false
       post :submit_machine_detection
     end
   end

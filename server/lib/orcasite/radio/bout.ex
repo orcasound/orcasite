@@ -165,6 +165,8 @@ defmodule Orcasite.Radio.Bout do
         changeset, _ ->
           changeset
       end
+
+      change __MODULE__.Changes.AnnounceBout
     end
 
     create :seed do

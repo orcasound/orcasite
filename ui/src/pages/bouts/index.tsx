@@ -142,9 +142,10 @@ const BoutsPage: NextPageWithLayout = () => {
               <MenuItem value="name">Name</MenuItem>
               <MenuItem value="listeners">Listeners</MenuItem>
               <MenuItem value="detections">Detections</MenuItem>
-              <MenuItem value="whale">Whale detections</MenuItem>
-              <MenuItem value="vessel">Vessel detections</MenuItem>
-              <MenuItem value="other">Other detections</MenuItem>
+              {/* FeedItem reports category counts under the category's name */}
+              <MenuItem value="WHALE">Whale detections</MenuItem>
+              <MenuItem value="VESSEL">Vessel detections</MenuItem>
+              <MenuItem value="OTHER">Other detections</MenuItem>
             </Select>
           </Box>
         </Box>
