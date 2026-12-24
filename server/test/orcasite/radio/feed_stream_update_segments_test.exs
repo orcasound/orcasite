@@ -14,7 +14,7 @@ defmodule Orcasite.Radio.FeedStreamUpdateSegmentsTest do
   require Ash.Query
 
   alias Orcasite.HTTPStub
-  alias Orcasite.Radio.FeedSegment
+  alias Orcasite.Radio.{FeedSegment, FeedStream}
   alias Orcasite.Radio.Workers.UpdateFeedSegments
 
   @start_time ~U[2026-09-22 07:00:13.000000Z]
@@ -110,5 +110,27 @@ defmodule Orcasite.Radio.FeedStreamUpdateSegmentsTest do
     Process.sleep(10)
 
     assert capture_log(fn -> run_job(feed_stream) end) =~ "Not ingesting segments"
+  end
+
+  test "a timestamp after the next stream started belongs to the next stream", %{
+    feed_stream: feed_stream
+  } do
+    next_stream =
+      create_feed_stream!(
+        feed_id: feed_stream.feed_id,
+        start_time: DateTime.add(@start_time, 1, :hour)
+      )
+
+    assert feed_stream.end_time == nil
+
+    stream_at = fn minutes ->
+      FeedStream.for_timestamp!(
+        %{feed_id: feed_stream.feed_id, timestamp: DateTime.add(@start_time, minutes, :minute)},
+        authorize?: false
+      )
+    end
+
+    assert stream_at.(120).id == next_stream.id
+    assert stream_at.(30).id == feed_stream.id
   end
 end

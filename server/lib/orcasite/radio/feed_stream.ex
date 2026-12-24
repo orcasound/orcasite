@@ -121,7 +121,9 @@ defmodule Orcasite.Radio.FeedStream do
       argument :timestamp, :utc_datetime_usec, allow_nil?: false
       argument :feed_id, :string, allow_nil?: false
 
-      prepare build(sort: [start_time: :asc], limit: 1)
+      # A stream whose playlist was refused has no end time, so it also matches
+      # timestamps after the next stream started. The latest start is the right one.
+      prepare build(sort: [start_time: :desc], limit: 1)
 
       filter expr(
                feed_id == ^arg(:feed_id) and
