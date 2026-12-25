@@ -50,33 +50,103 @@ Once you've chosen an issue and want to contribute code:
 
 1. Fork the Orcasite repo.
 2. Develop on a [feature branch](https://www.atlassian.com/git/tutorials/comparing-workflows/feature-branch-workflow).
-3. Submit a PR (don't review your own)!
+3. Submit a PR.
     - To maintain a consistent style, we recommend running [Prettier](https://github.com/prettier/prettier) on js, and `mix format` before submission.
 4. Once a PR is merged, we can throw it up onto the dev server to see how things look!
 
 ### Submitting a Pull Request
 
-For all but the absolute simplest changes, first find an existing GitHub issue or
-[submit a new issue](https://github.com/orcasound/orcasite/issues/new) so that the
-community can review and provide feedback. Getting early feedback will help ensure your work
-is accepted by the community. This will also allow us to better coordinate our efforts and
-minimize duplicated effort.
+These rules apply to every pull request, whoever or whatever wrote the code. Contributions of any
+size and experience level are welcome. If you're not sure where to start, ask in
+[Zulip](https://orcasound.zulipchat.com/#narrow/stream/437031-orcasite).
 
-If you would like to contribute, first identify the scale of what you would like to contribute.
-If it is small (grammar/spelling or a bug fix) feel free to start working on a fix. If you are
-submitting a feature or substantial code contribution, please discuss it with the maintainers and
-ensure it follows the public roadmap. You might also read these two blogs posts on contributing
-code: [Open Source Contribution Etiquette](http://tirania.org/blog/archive/2010/Dec-31.html) by Miguel de Icaza and
-[Don't "Push" Your Pull Requests](https://www.igvita.com/2011/12/19/dont-push-your-pull-requests/) by Ilya Grigorik.
-All code submissions will be reviewed and tested, and only those that meet
-the bar for both quality and design/roadmap appropriateness will be merged into the source.
+**Agree on big changes first.** Small fixes can go straight to a pull request. For a new feature, a
+new dependency or a change to how data is stored,
+[open an issue](https://github.com/orcasound/orcasite/issues/new) first and describe the problem
+you want to solve. Tests can show that code works, but not that it was the right thing to build.
 
-For all [pull requests](https://github.com/orcasound/orcasite/pulls) the following rules apply:
-- The pull request description should describe the problem and solution, and reference the GitHub issue if one exists.
-- Existing tests should continue to pass.
-- Tests should ideally be included for every bug or feature that is completed.
-- Documentation should be included for every feature that is end-user visible.
-- Coding style should be consistent with the style used in other files of the same type in this repository.
+**Own what you submit, and clean up your own mess.** Read your whole diff before you ask anyone else
+to. You should be able to explain what it does, how it works, why you made each decision and how you
+know it's right. If things break after your PR is merged, you're first in line to fix or revert it.
+If you're not ready to do that, you're not ready to merge.
+
+**Keep it focused.** Stick to one topic, with no unrelated changes. If it's too big for a person to
+review, split it. Follow the style of the code around it.
+
+**Respect licenses.** Only submit code and other material that can be shared under our
+[AGPL license](LICENSE). That includes anything an AI tool copied from somewhere else.
+
+**Show that it works.** Run the [tests](README.md#tests) and make sure they pass before you ask for
+review, and say what you checked and what you didn't. Include a screenshot or short video for UI
+changes, tests for new features, and docs for anything users will notice. When you fix a bug, add a
+test that would have caught it.
+
+**Ask early if you're unsure.** For feedback on something unfinished, open a draft pull request and
+say what's rough or what you haven't read yet. It has to meet the rest of these rules once you mark
+it ready for review.
+
+**Write for people.** Keep descriptions, issues, comments and docs short and plain. Say why the
+change is needed and link relevant issues. Use the naming conventions the project already uses.
+
+To learn more about contributing well:
+
+- [Tell me a story](https://www.youtube.com/watch?v=GOrKfCs-mr0), a talk by Saša Jurić on making pull
+  requests easy to review
+- [How to submit a contribution](https://opensource.guide/how-to-contribute/#how-to-submit-a-contribution),
+  from Open Source Guides
+- [Open Source Contribution Etiquette](http://tirania.org/blog/archive/2010/Dec-31.html) by Miguel de
+  Icaza
+- [Don't "Push" Your Pull Requests](https://www.igvita.com/2011/12/19/dont-push-your-pull-requests/)
+  by Ilya Grigorik
+
+### Using AI Tools
+
+AI tools are welcome, and so is working without them. Please don't criticize anyone for either choice.
+Along with the rules above:
+
+- **Stay in the conversation.** An agent can write your code, but reviewers expect to be talking to
+  you (a human). Don't set up your AI to open pull requests or post replies without you in the loop.
+- **Edit what AI writes.** Before you post or commit AI-written text, check that it's true and cut
+  whatever a reader doesn't need. Every minute you save by not reading it costs your reviewer a minute
+  or more.
+- **Label it.** If a comment, review or analysis is mostly AI-written, say so. A short "written by LLM"
+  note or even a 🤖 emoji at the end is enough.
+- **Confirm bugs before you report them.** If an AI tool finds a bug, check that it really happens
+  before you open an issue, and say who it affects. If you couldn't confirm it, say that.
+- **Leave [good first issues](https://github.com/orcasound/orcasite/labels/good%20first%20issue) for
+  people, not AI.** They're there to help someone learn the project.
+
+Maintainers may close a pull request if its author can't explain it or hasn't tested it.
+
+### Review and Merging
+
+- Required checks have to pass.
+- Every review comment, from a person or a bot, gets a fix or a short reason why not.
+- Risky changes need approval from a maintainer who isn't the author. An AI review doesn't count. If
+  the author has write access and nobody has reviewed it after 1 week, a maintainer can merge it
+  anyway, even their own PRs. They say on the pull request that it wasn't reviewed, so someone can
+  look at it later, and check that it works once it's deployed.
+- If you don't have write access to the repo, a maintainer reviews and merges your pull request. If you
+  do have write access, you can merge changes once checks pass and any approval they need is in. For
+  larger changes, tag the people affected, say when you plan to merge, and leave it open 1 week for
+  comments.
+- If your pull request goes quiet for a week, post a reminder there or in Zulip.
+
+When you review someone's work, explain your reasoning and point out what works, not only what
+doesn't. Many people here are volunteers, so a thank you goes a long way.
+
+Changes to any of these are risky:
+
+- Database schema and migrations
+- Accounts, sign-in and permissions
+- Deployment, configuration and CI
+- Audio: how it's ingested, stored, listed and played
+- Time: timestamps, offsets and time zones
+- These rules, and any instructions we give AI tools
+
+**Emergencies.** If the site is down, data is at risk or there's a security problem, a maintainer can
+override these rules and merge. They explain why on the pull request, and another maintainer reviews
+it afterwards.
 
 ## Contacting Us
 
