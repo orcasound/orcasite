@@ -138,11 +138,7 @@ export default function DetectionDialog({
           <CloseIcon />
         </IconButton>
 
-        {!submitted ? (
-          <DialogTitle id="form-dialog-title">
-            Report what you heard
-          </DialogTitle>
-        ) : (
+        {submitted ? (
           <>
             <DialogTitle
               id="form-dialog-title"
@@ -166,80 +162,6 @@ export default function DetectionDialog({
               Check out our reports to see how your support contributed to our
               mission for marine conservation.
             </Typography>
-          </>
-        )}
-
-        {!submitted && (
-          <DialogContent>
-            <ToggleButtonGroup
-              value={category}
-              exclusive
-              onChange={handleCategoryChange}
-              size="large"
-              aria-label="Report sound"
-              fullWidth
-              orientation="horizontal"
-              sx={{
-                marginY: [1, 4],
-              }}
-            >
-              {categoryButtons.map(({ id, iconImage }) => (
-                <ToggleButton
-                  value={id}
-                  aria-label={id}
-                  key={id}
-                  component={Paper}
-                  sx={{
-                    "&&&": {
-                      marginX: [1, 2],
-                      marginY: [1, 0],
-                      borderRadius: 1,
-                      overflow: "visible",
-                      border: "solid 2px",
-                      borderColor: "transparent",
-                      ":hover": {
-                        borderColor: "primary.main",
-                      },
-                    },
-                    "&&.Mui-selected": {
-                      border: "solid 2px",
-                      borderColor: "primary.main",
-                    },
-                  }}
-                >
-                  <DetectionCategoryButton icon={iconImage} title={id} />
-                </ToggleButton>
-              ))}
-            </ToggleButtonGroup>
-            <TextField
-              margin="dense"
-              placeholder="Describe what you heard (optional)"
-              type="text"
-              fullWidth
-              onChange={handleChange}
-              onKeyDown={handleKeyDown}
-              sx={{
-                marginY: 2,
-              }}
-            />
-          </DialogContent>
-        )}
-        {!submitted ? (
-          <DialogActions>
-            <Button onClick={handleClose} color="primary">
-              CANCEL
-            </Button>
-            <Button
-              onClick={onDetect}
-              color="primary"
-              variant="outlined"
-              disabled={!category}
-            >
-              SUBMIT
-            </Button>
-          </DialogActions>
-        ) : (
-          <>
             <DialogActions sx={{ justifyContent: "center", mb: 10 }}>
               <Button
                 onClick={handleClose}
@@ -257,6 +179,78 @@ export default function DetectionDialog({
                 sx={{ py: 2, px: [3, 6], mx: 2 }}
               >
                 SEE REPORTS
+              </Button>
+            </DialogActions>
+          </>
+        ) : (
+          <>
+            <DialogTitle id="form-dialog-title">
+              Report what you heard
+            </DialogTitle>
+            <DialogContent>
+              <ToggleButtonGroup
+                value={category}
+                exclusive
+                onChange={handleCategoryChange}
+                size="large"
+                aria-label="Report sound"
+                fullWidth
+                orientation="horizontal"
+                sx={{
+                  marginY: [1, 4],
+                }}
+              >
+                {categoryButtons.map(({ id, iconImage }) => (
+                  <ToggleButton
+                    value={id}
+                    aria-label={id}
+                    key={id}
+                    component={Paper}
+                    sx={{
+                      "&&&": {
+                        marginX: [1, 2],
+                        marginY: [1, 0],
+                        borderRadius: 1,
+                        overflow: "visible",
+                        border: "solid 2px",
+                        borderColor: "transparent",
+                        ":hover": {
+                          borderColor: "primary.main",
+                        },
+                      },
+                      "&&.Mui-selected": {
+                        border: "solid 2px",
+                        borderColor: "primary.main",
+                      },
+                    }}
+                  >
+                    <DetectionCategoryButton icon={iconImage} title={id} />
+                  </ToggleButton>
+                ))}
+              </ToggleButtonGroup>
+              <TextField
+                margin="dense"
+                placeholder="Describe what you heard (optional)"
+                type="text"
+                fullWidth
+                onChange={handleChange}
+                onKeyDown={handleKeyDown}
+                sx={{
+                  marginY: 2,
+                }}
+              />
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={handleClose} color="primary">
+                CANCEL
+              </Button>
+              <Button
+                onClick={onDetect}
+                color="primary"
+                variant="outlined"
+                disabled={!category}
+              >
+                SUBMIT
               </Button>
             </DialogActions>
           </>
