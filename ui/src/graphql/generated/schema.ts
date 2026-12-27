@@ -350,8 +350,6 @@ export type Bout = {
 /** A moderator-generated time interval for a feed where there's a specific category of audio going on. Usually 10-90 minutes long. */
 export type BoutFeedSegmentsArgs = {
   filter?: InputMaybe<FeedSegmentFilterInput>;
-  limit?: InputMaybe<Scalars["Int"]["input"]>;
-  offset?: InputMaybe<Scalars["Int"]["input"]>;
   sort?: InputMaybe<Array<InputMaybe<FeedSegmentSortInput>>>;
 };
 
@@ -3310,12 +3308,14 @@ export type UserFilterEmail = {
   eq?: InputMaybe<Scalars["String"]["input"]>;
   greaterThan?: InputMaybe<Scalars["String"]["input"]>;
   greaterThanOrEqual?: InputMaybe<Scalars["String"]["input"]>;
+  ilike?: InputMaybe<Scalars["String"]["input"]>;
   in?: InputMaybe<Array<Scalars["String"]["input"]>>;
   isDistinctFrom?: InputMaybe<Scalars["String"]["input"]>;
   isNil?: InputMaybe<Scalars["Boolean"]["input"]>;
   isNotDistinctFrom?: InputMaybe<Scalars["String"]["input"]>;
   lessThan?: InputMaybe<Scalars["String"]["input"]>;
   lessThanOrEqual?: InputMaybe<Scalars["String"]["input"]>;
+  like?: InputMaybe<Scalars["String"]["input"]>;
   notEq?: InputMaybe<Scalars["String"]["input"]>;
   stringEndsWith?: InputMaybe<Scalars["String"]["input"]>;
   stringStartsWith?: InputMaybe<Scalars["String"]["input"]>;
