@@ -77,6 +77,12 @@ if config_env() == :prod do
       You can generate one by calling: mix phx.gen.secret
       """
 
+  # Encrypts the cursors of keyset pages (links.next on /api/json/detections/changes),
+  # so that a reader can't make one up. Without it, Ash can't page by our ids at all.
+  # A new SECRET_KEY_BASE makes cursors already handed out invalid.
+  config :ash,
+    keyset_signing_secret: :crypto.mac(:hmac, :sha256, secret_key_base, "ash keyset signing")
+
   # A review app is one of the apps Heroku makes for each pull request. Both
   # checks must pass, so a single stray setting can't make production act
   # like one.

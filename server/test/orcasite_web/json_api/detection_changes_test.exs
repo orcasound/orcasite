@@ -112,13 +112,23 @@ defmodule OrcasiteWeb.JsonApi.DetectionChangesTest do
     {_, next} = read_page(conn, @changes <> "&sort=source_ip")
     [_, cursor] = Regex.run(~r/page(?:%5B|\[)after(?:%5D|\])=([^&]+)/, next)
 
-    cursor_values =
-      cursor
-      |> URI.decode_www_form()
-      |> Base.decode64!(padding: false)
-      |> :erlang.binary_to_term()
+    # Cursors are encrypted, so this can't look inside one. A cursor holds one value for
+    # each field of the sort, and one that also held source_ip wouldn't fit this read.
+    assert read_all(conn, @changes <> "&page[after]=" <> cursor) == Enum.drop(read_all(conn), 2)
+  end
 
-    refute inspect(cursor_values) =~ "203.0.113.7"
+  test "a cursor that this server didn't make is refused",
+       %{conn: conn, detections: [detection | _]} do
+    forged =
+      [detection.updated_at, detection.id]
+      |> :erlang.term_to_binary()
+      |> Base.encode64()
+      |> URI.encode_www_form()
+
+    conn
+    |> put_req_header("accept", "application/vnd.api+json")
+    |> get(@changes <> "&page[after]=" <> forged)
+    |> json_response(400)
   end
 
   test "a cursor skips no detection when another is removed and one added between pages",
