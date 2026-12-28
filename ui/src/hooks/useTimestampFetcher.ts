@@ -23,6 +23,7 @@ export const getHlsURI = (
 
 /**
  * @typedef {Object} TimestampFetcherResult
+ * @property {boolean} isLoading Waiting for the first response for this feed
  * @property {number} timestamp The latest timestamp
  * @property {string} hlsURI The URI to the latest HLS stream
  * @property {string} awsConsoleURI The URI to the AWS console for the latest HLS stream
@@ -42,8 +43,9 @@ export function useTimestampFetcher(
 ) {
   const timestampURI =
     nodeName && bucket ? getTimestampURI(bucket, nodeName) : undefined;
-  const [latest, setLatest] = useState<{ uri: string; timestamp: number }>();
+  const [latest, setLatest] = useState<{ uri: string; timestamp?: number }>();
   // Even the first render after a feed change must not use the old session.
+  const isLoading = !!timestampURI && latest?.uri !== timestampURI;
   const timestamp =
     latest?.uri === timestampURI ? latest?.timestamp : undefined;
 
@@ -67,12 +69,23 @@ export function useTimestampFetcher(
       const xhr = new XMLHttpRequest();
       pending.add(xhr);
       xhr.open("GET", timestampURI);
-      xhr.onloadend = () => pending.delete(xhr);
-      xhr.onload = () => {
+      xhr.onloadend = () => {
+        pending.delete(xhr);
         // When polls overlap, a slow reply must not replace a newer success.
-        if (xhr.status !== 200 || id <= lastSuccess) return;
-        lastSuccess = id;
+        if (id <= lastSuccess) return;
         const timestamp = Number(xhr.responseText.trim());
+        if (
+          xhr.status !== 200 ||
+          !Number.isSafeInteger(timestamp) ||
+          timestamp <= 0
+        ) {
+          // A failed first poll ends the wait. Later failures keep a working stream.
+          setLatest((previous) =>
+            previous?.uri === timestampURI ? previous : { uri: timestampURI },
+          );
+          return;
+        }
+        lastSuccess = id;
         if (process.env.NODE_ENV === "development")
           console.log("Latest timestamp: " + timestamp);
         setLatest((previous) =>
@@ -89,10 +102,13 @@ export function useTimestampFetcher(
     const intervalId = setInterval(fetchTimestamp, 10000);
     return () => {
       clearInterval(intervalId);
-      for (const xhr of pending) xhr.abort();
+      for (const xhr of pending) {
+        xhr.onloadend = null;
+        xhr.abort();
+      }
       onStop?.();
     };
   }, [timestampURI, onStart, onStop]);
 
-  return { timestamp, hlsURI, awsConsoleURI };
+  return { timestamp, hlsURI, awsConsoleURI, isLoading };
 }

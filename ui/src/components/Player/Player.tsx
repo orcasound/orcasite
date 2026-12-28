@@ -44,12 +44,15 @@ export default function Player({
   >;
 }) {
   const [playerStatus, setPlayerStatus] = useState<PlayerStatus>("idle");
-  const playerRef = useRef<VideoJSPlayer | null>(null);
+  const [player, setPlayer] = useState<VideoJSPlayer | null>(null);
 
-  const { timestamp, hlsURI } = useTimestampFetcher(
+  const { timestamp, hlsURI, isLoading } = useTimestampFetcher(
     currentFeed?.bucket,
     currentFeed?.nodeName,
   );
+
+  const canPlay = !!hlsURI && !!player;
+  const unavailableStatus = isLoading || hlsURI ? "loading" : "error";
 
   const feedPresence = useFeedPresence(currentFeed?.slug);
   const listenerCount = feedPresence?.metas.length ?? 0;
@@ -88,40 +91,21 @@ export default function Player({
           overrideNative: true,
         },
       },
-      sources: currentFeed?.nodeName
-        ? [
-            {
-              // If hlsURI isn't set, use a dummy URI to trigger an error
-              // The dummy URI doesn't actually exist, it should return 404
-              // This is the only way to get videojs to throw an error, otherwise
-              // it just won't initialize (if src is undefined/null/empty))
-              src: hlsURI ?? `${currentFeed?.nodeName}/404`,
-              type: "application/x-mpegurl",
-            },
-          ]
-        : [],
+      sources: hlsURI ? [{ src: hlsURI, type: "application/x-mpegurl" }] : [],
     }),
-    [hlsURI, currentFeed?.nodeName, currentFeed?.imageUrl],
-  );
-
-  const updateMediaSession = useCallback(
-    (player: VideoJSPlayer) => {
-      if (currentFeed?.nodeName) {
-        setMediaSessionAPI(currentFeed, player);
-      }
-    },
-    [currentFeed],
+    [hlsURI, currentFeed?.imageUrl],
   );
 
   useEffect(() => {
-    if (playerRef.current) {
-      updateMediaSession(playerRef.current);
+    if (currentFeed && player && !player.isDisposed()) {
+      return setMediaSessionAPI(currentFeed, player);
     }
-  }, [playerRef, updateMediaSession]);
+  }, [currentFeed, player]);
 
   const handleReady = useCallback(
     (player: VideoJSPlayer) => {
-      playerRef.current = player;
+      setPlayer(player);
+      player.one("dispose", () => setPlayer(null));
 
       player.on("playing", () => {
         setPlayerStatus("playing");
@@ -141,17 +125,12 @@ export default function Player({
   );
 
   const handlePlayPauseClick = async () => {
-    const player = playerRef.current;
-
     if (playerStatus === "error") {
       setPlayerStatus("idle");
       return;
     }
 
-    if (!player) {
-      setPlayerStatus("error");
-      return;
-    }
+    if (!player) return;
 
     try {
       if (playerStatus === "loading" || playerStatus === "playing") {
@@ -206,15 +185,16 @@ export default function Player({
           display: "none",
         }}
       >
-        <VideoJS options={playerOptions} onReady={handleReady} />
+        {hlsURI && <VideoJS options={playerOptions} onReady={handleReady} />}
       </Box>
-      {(playerStatus === "playing" || playerStatus === "loading") &&
+      {hlsURI &&
+        (playerStatus === "playing" || playerStatus === "loading") &&
         currentFeed && (
           <DetectionDialog
             isPlaying={playerStatus === "playing"}
             feed={currentFeed}
             timestamp={timestamp}
-            getPlayerTime={() => playerRef.current?.currentTime()}
+            getPlayerTime={() => player?.currentTime()}
             listenerCount={listenerCount}
           >
             <DetectionButton />
@@ -226,9 +206,11 @@ export default function Player({
         }}
       >
         <PlayPauseButton
-          playerStatus={playerStatus}
+          playerStatus={
+            currentFeed && !canPlay ? unavailableStatus : playerStatus
+          }
           onClick={handlePlayPauseClick}
-          disabled={!currentFeed}
+          disabled={!canPlay}
         />
       </Box>
       <Box
@@ -318,6 +300,12 @@ const setMediaSessionAPI = (
     navigator.mediaSession.setActionHandler("pause", () => {
       player.pause();
     });
+
+    return () => {
+      navigator.mediaSession.setActionHandler("play", null);
+      navigator.mediaSession.setActionHandler("pause", null);
+      navigator.mediaSession.metadata = null;
+    };
   }
 };
 
