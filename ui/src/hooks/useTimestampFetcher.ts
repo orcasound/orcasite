@@ -40,7 +40,12 @@ export function useTimestampFetcher(
   nodeName?: string,
   { onStart, onStop }: { onStart?: () => void; onStop?: () => void } = {},
 ) {
-  const [timestamp, setTimestamp] = useState<number>();
+  const timestampURI =
+    nodeName && bucket ? getTimestampURI(bucket, nodeName) : undefined;
+  const [latest, setLatest] = useState<{ uri: string; timestamp: number }>();
+  // Even the first render after a feed change must not use the old session.
+  const timestamp =
+    latest?.uri === timestampURI ? latest?.timestamp : undefined;
 
   const hlsURI =
     nodeName && bucket && timestamp
@@ -52,49 +57,42 @@ export function useTimestampFetcher(
       : undefined;
 
   useEffect(() => {
-    let currentXhr: XMLHttpRequest | undefined;
-    let intervalId: NodeJS.Timeout | undefined;
+    if (!timestampURI) return;
 
-    const fetchTimestamp = (timestampURI: string) => {
+    const pending = new Set<XMLHttpRequest>();
+    let poll = 0;
+    let lastSuccess = 0;
+    const fetchTimestamp = () => {
+      const id = ++poll;
       const xhr = new XMLHttpRequest();
-      currentXhr = xhr;
+      pending.add(xhr);
       xhr.open("GET", timestampURI);
+      xhr.onloadend = () => pending.delete(xhr);
       xhr.onload = () => {
-        if (xhr.status === 200) {
-          const newTimestamp = Number(xhr.responseText.trim());
-          if (process.env.NODE_ENV === "development")
-            console.log("Latest timestamp: " + newTimestamp);
-          setTimestamp(newTimestamp);
-        }
+        // When polls overlap, a slow reply must not replace a newer success.
+        if (xhr.status !== 200 || id <= lastSuccess) return;
+        lastSuccess = id;
+        const timestamp = Number(xhr.responseText.trim());
+        if (process.env.NODE_ENV === "development")
+          console.log("Latest timestamp: " + timestamp);
+        setLatest((previous) =>
+          previous?.uri === timestampURI && previous.timestamp === timestamp
+            ? previous
+            : { uri: timestampURI, timestamp },
+        );
       };
       xhr.send();
     };
 
-    const startFetcher = () => {
-      if (!nodeName || !bucket) return;
-      const timestampURI = getTimestampURI(bucket, nodeName);
-
-      onStart?.();
-      fetchTimestamp(timestampURI);
-      const newIntervalId = setInterval(
-        () => fetchTimestamp(timestampURI),
-        10000,
-      );
-      intervalId = newIntervalId;
-    };
-
-    const stopFetcher = () => {
-      if (currentXhr) currentXhr.abort();
-      if (intervalId) clearInterval(intervalId);
-    };
-
-    startFetcher();
-
+    onStart?.();
+    fetchTimestamp();
+    const intervalId = setInterval(fetchTimestamp, 10000);
     return () => {
-      stopFetcher();
+      clearInterval(intervalId);
+      for (const xhr of pending) xhr.abort();
       onStop?.();
     };
-  }, [nodeName, onStart, onStop, bucket]);
+  }, [timestampURI, onStart, onStop]);
 
   return { timestamp, hlsURI, awsConsoleURI };
 }
