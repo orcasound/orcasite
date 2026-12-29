@@ -23,6 +23,7 @@ export const getHlsURI = (
 
 /**
  * @typedef {Object} TimestampFetcherResult
+ * @property {boolean} isLoading Waiting for the first response for this feed
  * @property {number} timestamp The latest timestamp
  * @property {string} hlsURI The URI to the latest HLS stream
  * @property {string} awsConsoleURI The URI to the AWS console for the latest HLS stream
@@ -40,7 +41,13 @@ export function useTimestampFetcher(
   nodeName?: string,
   { onStart, onStop }: { onStart?: () => void; onStop?: () => void } = {},
 ) {
-  const [timestamp, setTimestamp] = useState<number>();
+  const timestampURI =
+    nodeName && bucket ? getTimestampURI(bucket, nodeName) : undefined;
+  const [latest, setLatest] = useState<{ uri: string; timestamp?: number }>();
+  // Even the first render after a feed change must not use the old session.
+  const isLoading = !!timestampURI && latest?.uri !== timestampURI;
+  const timestamp =
+    latest?.uri === timestampURI ? latest?.timestamp : undefined;
 
   const hlsURI =
     nodeName && bucket && timestamp
@@ -52,49 +59,56 @@ export function useTimestampFetcher(
       : undefined;
 
   useEffect(() => {
-    let currentXhr: XMLHttpRequest | undefined;
-    let intervalId: NodeJS.Timeout | undefined;
+    if (!timestampURI) return;
 
-    const fetchTimestamp = (timestampURI: string) => {
+    const pending = new Set<XMLHttpRequest>();
+    let poll = 0;
+    let lastSuccess = 0;
+    const fetchTimestamp = () => {
+      const id = ++poll;
       const xhr = new XMLHttpRequest();
-      currentXhr = xhr;
+      pending.add(xhr);
       xhr.open("GET", timestampURI);
-      xhr.onload = () => {
-        if (xhr.status === 200) {
-          const newTimestamp = Number(xhr.responseText.trim());
-          if (process.env.NODE_ENV === "development")
-            console.log("Latest timestamp: " + newTimestamp);
-          setTimestamp(newTimestamp);
+      xhr.onloadend = () => {
+        pending.delete(xhr);
+        // When polls overlap, a slow reply must not replace a newer success.
+        if (id <= lastSuccess) return;
+        const timestamp = Number(xhr.responseText.trim());
+        if (
+          xhr.status !== 200 ||
+          !Number.isSafeInteger(timestamp) ||
+          timestamp <= 0
+        ) {
+          // A failed first poll ends the wait. Later failures keep a working stream.
+          setLatest((previous) =>
+            previous?.uri === timestampURI ? previous : { uri: timestampURI },
+          );
+          return;
         }
+        lastSuccess = id;
+        if (process.env.NODE_ENV === "development")
+          console.log("Latest timestamp: " + timestamp);
+        setLatest((previous) =>
+          previous?.uri === timestampURI && previous.timestamp === timestamp
+            ? previous
+            : { uri: timestampURI, timestamp },
+        );
       };
       xhr.send();
     };
 
-    const startFetcher = () => {
-      if (!nodeName || !bucket) return;
-      const timestampURI = getTimestampURI(bucket, nodeName);
-
-      onStart?.();
-      fetchTimestamp(timestampURI);
-      const newIntervalId = setInterval(
-        () => fetchTimestamp(timestampURI),
-        10000,
-      );
-      intervalId = newIntervalId;
-    };
-
-    const stopFetcher = () => {
-      if (currentXhr) currentXhr.abort();
-      if (intervalId) clearInterval(intervalId);
-    };
-
-    startFetcher();
-
+    onStart?.();
+    fetchTimestamp();
+    const intervalId = setInterval(fetchTimestamp, 10000);
     return () => {
-      stopFetcher();
+      clearInterval(intervalId);
+      for (const xhr of pending) {
+        xhr.onloadend = null;
+        xhr.abort();
+      }
       onStop?.();
     };
-  }, [nodeName, onStart, onStop, bucket]);
+  }, [timestampURI, onStart, onStop]);
 
-  return { timestamp, hlsURI, awsConsoleURI };
+  return { timestamp, hlsURI, awsConsoleURI, isLoading };
 }
