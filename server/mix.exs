@@ -53,7 +53,7 @@ defmodule Orcasite.Mixfile do
       {:lazy_html, ">= 0.0.0", only: :test},
       {:phoenix_live_dashboard, "~> 0.8.0"},
       {:esbuild, "~> 0.7", runtime: Mix.env() == :dev},
-      {:tailwind, "~> 0.3.0", runtime: Mix.env() == :dev},
+      {:tailwind, "~> 0.5.3", runtime: Mix.env() == :dev},
       {:swoosh, "~> 1.16"},
       {:finch, "~> 0.13"},
       {:floki, ">= 0.30.0", only: :test},
