@@ -2,6 +2,7 @@ import {
   Close,
   Feedback,
   Home,
+  Logout,
   Menu,
   Notifications,
 } from "@mui/icons-material";
@@ -24,6 +25,7 @@ import Image from "next/image";
 import { useState } from "react";
 
 import Link from "@/components/Link";
+import { useGetCurrentUserQuery } from "@/graphql/generated";
 import wordmark from "@/public/wordmark/wordmark-white.svg";
 import { displayDesktopOnly, displayMobileOnly } from "@/styles/responsive";
 import { analytics } from "@/utils/analytics";
@@ -33,6 +35,8 @@ export default function Header({
 }: {
   onBrandClick?: () => void;
 }) {
+  const signedIn = Boolean(useGetCurrentUserQuery().data?.currentUser);
+
   return (
     <AppBar
       position="static"
@@ -42,8 +46,8 @@ export default function Header({
       }}
     >
       <Toolbar>
-        <Mobile onBrandClick={onBrandClick} />
-        <Desktop />
+        <Mobile onBrandClick={onBrandClick} signedIn={signedIn} />
+        <Desktop signedIn={signedIn} />
       </Toolbar>
     </AppBar>
   );
@@ -51,9 +55,11 @@ export default function Header({
 
 function Mobile({
   window,
+  signedIn,
   onBrandClick,
 }: {
   window?: () => Window;
+  signedIn: boolean;
   onBrandClick?: () => void;
 }) {
   const drawerWidth = "100%";
@@ -111,6 +117,7 @@ function Mobile({
           sx={{ marginRight: "auto" }}
           color="inherit"
           onClick={handleMenuToggle}
+          aria-label={menuIsOpen ? "Close menu" : "Open menu"}
         >
           {menuIsOpen ? <Close /> : <Menu />}
         </IconButton>
@@ -180,6 +187,22 @@ function Mobile({
                   </ListItemButton>
                 </ListItem>
               ))}
+              {signedIn && (
+                <ListItem disablePadding>
+                  <ListItemButton
+                    href="/sign-out"
+                    sx={{ color: "base.contrastText" }}
+                  >
+                    <ListItemIcon sx={{ color: "inherit" }}>
+                      <Logout />
+                    </ListItemIcon>
+                    <ListItemText
+                      primary="Sign out"
+                      sx={{ textTransform: "uppercase" }}
+                    />
+                  </ListItemButton>
+                </ListItem>
+              )}
             </List>
           </Box>
         </Drawer>
@@ -188,7 +211,7 @@ function Mobile({
   );
 }
 
-function Desktop() {
+function Desktop({ signedIn }: { signedIn: boolean }) {
   const pages = [
     {
       label: "About us",
@@ -264,6 +287,11 @@ function Desktop() {
               Get notified
             </Button>
           </Link>
+          {signedIn && (
+            <Button href="/sign-out" sx={{ color: "base.contrastText", mx: 1 }}>
+              Sign out
+            </Button>
+          )}
         </Box>
       </Box>
     </Box>
