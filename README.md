@@ -11,7 +11,7 @@ This repo specifies the web backend and frontend for the [Orcasound app](http://
 
 ## Contributing
 
-Please check out the [CONTRIBUTING](CONTRIBUTING.md) doc for tips on making a successful contribution, as well as learning resources!
+Please read [CONTRIBUTING](CONTRIBUTING.md) before you open a pull request. It covers what we expect, how we use AI tools, and how changes get reviewed and merged, and it has learning resources if you're new to the stack.
 
 ## Quick Start
 
