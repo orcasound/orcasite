@@ -46,6 +46,8 @@ config :phoenix, :plug_init_mode, :runtime
 
 config :ash_graphql, :policies, show_policy_breakdowns?: true
 config :ash, :pub_sub, debug?: true
+# Production derives its own; see runtime.exs.
+config :ash, keyset_signing_secret: "only-for-tests"
 config :orcasite, Orcasite.Radio, graphql: [show_raised_errors?: true]
 config :orcasite, Orcasite.Accounts, graphql: [show_raised_errors?: true]
 
