@@ -15,15 +15,15 @@ defmodule Orcasite.Radio.FeedSegment do
     migration_defaults id: "fragment(\"uuid_generate_v7()\")"
 
     custom_indexes do
+      # Lookups by feed alone need no index here: the feed_segment_timestamp identity's
+      # index starts with feed_id.
       index [:start_time]
       index [:end_time]
-      index [:feed_id]
-      # The feed list's `online` flag asks for a segment of this feed inserted in the
-      # last five minutes. Built concurrently: the table has tens of millions of rows
-      # and a plain CREATE INDEX would block segment ingestion while it runs.
-      index [:feed_id, :inserted_at], concurrently: true
       index [:feed_stream_id]
-      index [:bucket]
+      # Also serves the feed list's `online` flag, which asks for a segment inserted in
+      # the last five minutes. Postgres picks this index for that only because the Repo
+      # sets plan_cache_mode to force_custom_plan (see config.exs): without the setting
+      # it can read the whole table instead, and the feed list times out (#1081).
       index [:inserted_at]
     end
   end
