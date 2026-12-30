@@ -55,13 +55,13 @@ import {
   BoutQuery,
   FeedQuery,
   useCreateBoutMutation,
-  useDetectionsQuery,
   useGenerateFeedSpectrogramsMutation,
   useGetCurrentUserQuery,
   useListFeedStreamsQuery,
   useUpdateBoutMutation,
 } from "@/graphql/generated";
 import { useAllAudioImages } from "@/hooks/useAllAudioImages";
+import { useAllDetections } from "@/hooks/useAllDetections";
 import { useAudioImageUpdatedSubscription } from "@/hooks/useAudioImageUpdatedSubscription";
 import { roundToNearest } from "@/utils/time";
 
@@ -211,14 +211,10 @@ export default function BoutPage({
     },
   );
 
-  const detectionQueryResult = useDetectionsQuery({
+  const detectionQueryResult = useAllDetections({
     feedId: feed.id,
-    filter: {
-      timestamp: {
-        greaterThanOrEqual: playableLimits.min,
-        lessThanOrEqual: playableLimits.max,
-      },
-    },
+    startTime: playableLimits.min,
+    endTime: playableLimits.max,
   });
 
   // A run without a playlist timestamp has no audio to play
@@ -230,7 +226,7 @@ export default function BoutPage({
     [feedStreamQueryResult],
   );
 
-  const detections = detectionQueryResult.data?.detections?.results ?? [];
+  const detections = detectionQueryResult.data ?? [];
 
   const audioImagesQueryResult = useAllAudioImages({
     feedId: feed.id,

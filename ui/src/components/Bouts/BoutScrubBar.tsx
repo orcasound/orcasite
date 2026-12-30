@@ -12,7 +12,12 @@ import { Detection } from "@/graphql/generated";
 
 import { PlayerControls } from "../Player/BoutPlayer";
 import { offsetToTime } from "../Player/streamTime";
+import { spaceMarkLabels } from "./spaceMarkLabels";
 import { SpectrogramControls } from "./SpectrogramTimeline";
+
+// The least distance between the middles of two marks' labels: enough for
+// two three-digit numbers and a space
+const MIN_LABEL_GAP_PX = 32;
 
 const originalError = console.error.bind(console.error);
 
@@ -73,6 +78,26 @@ export default function BoutScrubBar({
       value: Math.min(Number(mark.value.toFixed(1)), sliderMax),
     }));
 
+  // A busy bout has a detection every few pixels, and their numbers pile up
+  // into an unreadable row, so only labels with room to show are kept
+  const sliderRef = useRef<HTMLDivElement>(null);
+  const [sliderWidth, setSliderWidth] = useState(0);
+  useEffect(() => {
+    const el = sliderRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) =>
+      setSliderWidth(entry.contentRect.width),
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const spacedMarks = spaceMarkLabels(
+    marks,
+    sliderMax,
+    sliderWidth,
+    MIN_LABEL_GAP_PX,
+  );
+
   useEffect(() => {
     const interval = setInterval(() => {
       if (playerTimeRef.current) {
@@ -119,6 +144,7 @@ export default function BoutScrubBar({
   );
   return (
     <Box
+      ref={sliderRef}
       sx={{
         zIndex: 10,
       }}
@@ -132,7 +158,7 @@ export default function BoutScrubBar({
           step={0.1}
           max={sliderMax}
           value={sliderValue}
-          marks={marks}
+          marks={spacedMarks}
           onChange={handleSliderChange}
           onChangeCommitted={handleSliderChangeCommitted}
           // A drag that is cancelled never reaches onChangeCommitted.
