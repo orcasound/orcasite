@@ -130,6 +130,7 @@ const CandidatePage: NextPageWithLayout<Props> = ({ preview, origin }) => {
                 )}
               </Box>
             </Box>
+
             {candidate && (
               <DetectionsTable
                 detections={candidate.detections}
