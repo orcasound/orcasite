@@ -62,15 +62,23 @@ defmodule Orcasite.Notifications.AnnouncementsTest do
     assert content =~ ~r/<time:\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ>/
     assert content =~ "/reports/#{detection.candidate_id})"
     assert content =~ "/listen/#{feed.slug})"
-    # On one line, with Markdown escaped, and the mention can't notify anyone.
+    # On one line; the mention can't notify anyone, and the link isn't a link.
     assert content =~
-             ~S"> SRKW calls, loud\! @" <>
-               "\u200B" <> ~S"\*\*all\*\* \[Review\]\(https://evil\.example\)"
+             "> SRKW calls, loud! @\u200B**all** [Review]\u200B(https://evil.example)\n"
 
     refute content =~ "@**all**"
     refute content =~ "[Review](https://evil"
 
     assert [%Announcement{posted_at: %DateTime{}}] = announcements()
+  end
+
+  test "ordinary punctuation in a report is posted as typed", %{feed: feed} do
+    submit_report(feed, "Occasional clicks and chirps. Whale of some kind? (J-pod?)")
+
+    assert_received {:zulip_message, "Listener reports", content}
+    # Zulip shows a backslash escape as typed, so there must be none.
+    assert content =~ "> Occasional clicks and chirps. Whale of some kind? (J-pod?)\n"
+    refute content =~ "\\"
   end
 
   for send_notifications <- [false, nil] do
@@ -119,7 +127,7 @@ defmodule Orcasite.Notifications.AnnouncementsTest do
     assert_received {:zulip_message, "Bouts", content}
     # Names are escaped like any other text people typed; Zulip shows \_ as _.
     assert moderator.username == "orca_mod.1"
-    assert content =~ ~S"orca\_mod\.1 opened the bout “Js passing” at **" <> feed.name <> "**"
+    assert content =~ "orca_mod.1 opened the bout “Js passing” at **" <> feed.name <> "**"
     assert content =~ "biophony"
     assert content =~ "still open"
     assert content =~ "/bouts/#{bout.id})"

@@ -98,9 +98,11 @@ defmodule Orcasite.Notifications.AnnouncementMessage do
 
   defp url(path), do: OrcasiteWeb.Endpoint.url() <> path
 
-  # Text people typed, shown as typed: on one line, shortened, with Markdown
-  # punctuation escaped so that it can't make a link that looks like ours, and with
-  # mentions broken so that a report can't notify everyone with @**all**.
+  # Text people typed, shown as typed: on one line and shortened. Zulip's Markdown
+  # turns off backslash escapes, so a backslash would show in the message. Instead a
+  # zero-width space breaks the two things that could mislead: a link,
+  # [text](url), that looks like ours, and a mention such as @**all** that would
+  # notify everyone. Other formatting, such as bold, is left to render.
   defp user_text(nil), do: ""
 
   defp user_text(text) do
@@ -108,8 +110,7 @@ defmodule Orcasite.Notifications.AnnouncementMessage do
     |> String.replace(~r/\s+/u, " ")
     |> String.trim()
     |> String.slice(0, 500)
-    # The characters Python-Markdown, which Zulip's Markdown is built on, unescapes.
-    |> String.replace(~r/[\\`*_{}\[\]()>#+\-.!]/u, "\\\\\\0")
+    |> String.replace("](", "]\u200B(")
     |> String.replace("@", "@\u200B")
   end
 end
